@@ -1,0 +1,772 @@
+/* 心屿 · 情绪日记与自我关怀 */
+(function () {
+  'use strict';
+
+  /* ---------- 数据 ---------- */
+  const MOODS = [
+    { id: 'happy',   label: '开心', emoji: '😄', score: 5.0, color: '#FFAE4D' },
+    { id: 'grateful',label: '感激', emoji: '🥰', score: 4.6, color: '#FF8FA6' },
+    { id: 'calm',    label: '平静', emoji: '😌', score: 4.0, color: '#45C1AB' },
+    { id: 'tired',   label: '疲惫', emoji: '😪', score: 3.0, color: '#9FAFE0' },
+    { id: 'anxious', label: '焦虑', emoji: '😰', score: 2.0, color: '#F2A0C4' },
+    { id: 'angry',   label: '生气', emoji: '😤', score: 2.0, color: '#FF7B6B' },
+    { id: 'down',    label: '低落', emoji: '😔', score: 1.5, color: '#9C8FD8' }
+  ];
+  const TAGS = ['学业/工作', '人际关系', '家庭', '睡眠', '身体', '金钱', '天气', '自我要求', '社交', '其他'];
+  const INTENSITY_LABEL = ['', '轻微', '有点', '中等', '强烈', '很强烈'];
+  const ACTIONS = [
+    '起身接一杯水，慢慢喝完，感受温度。',
+    '走到窗边，看远处 30 秒，什么都不想。',
+    '做 10 个深蹲，让身体先动起来。',
+    '把手放在胸口，感受 5 次呼吸。',
+    '给一个信任的人发条消息，只说「今天有点累」。',
+    '整理桌面上的三样东西。',
+    '洗把脸，或者用冷水冲一下手腕。',
+    '戴上耳机，完整听完一首歌，不看手机。',
+    '下楼走 10 分钟，不带目的地。',
+    '把此刻的烦恼写在纸上，然后折起来放好。'
+  ];
+  const SCAN_STEPS = [
+    '找个舒服的姿势坐好，双脚踩实地面。',
+    '闭上眼睛，先感受头顶的重量。',
+    '把注意力移到额头和眉心，让它松开。',
+    '感受肩膀，有意识地把它们往下放。',
+    '注意胸口起伏，不用改变，只是看着。',
+    '把注意力放到腹部，感受呼吸的起伏。',
+    '感受双手，指尖的温度和触感。',
+    '最后，感受双腿和脚掌与地面的接触。',
+    '慢慢睁开眼睛，回到这个房间。'
+  ];
+
+  const TIPS = [
+    '情绪没有好坏，它只是在告诉你，你需要什么。',
+    '记录本身就是一种照顾，不必等到「有进步」才值得写。',
+    '如果今天很难，把标准降到「活着就好」，也是一种负责。',
+    '你不需要马上好起来，慢一点也可以。',
+    '写下触发因素，是为了下次它出现时，你能早一点认出它。',
+    '和别人比较的时候，记得你只看到了他们的高光片段。',
+    '身体先放松，情绪才跟得上。'
+  ];
+
+  const KEY = 'xinyu.entries.v1';
+  const NKEY = 'xinyu.notes.v1';
+
+  const state = {
+    entries: [],
+    notes: [],
+    mood: null,
+    intensity: 3,
+    tags: new Set(),
+    view: 'record'
+  };
+
+  /* ---------- 工具 ---------- */
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
+  const pad = n => String(n).padStart(2, '0');
+  const dayKey = ts => { const d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  const fmtMD = ts => { const d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate(); };
+  const fmtFull = ts => { const d = new Date(ts); return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const hexA = (hex, a) => {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.substr(0, 2), 16), g = parseInt(h.substr(2, 2), 16), b = parseInt(h.substr(4, 2), 16);
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+  };
+  const moodById = id => MOODS.filter(m => m.id === id)[0] || MOODS[2];
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+  function load() {
+    try { state.entries = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { state.entries = []; }
+    try { state.notes = JSON.parse(localStorage.getItem(NKEY) || '[]'); } catch (e) { state.notes = []; }
+    if (!Array.isArray(state.entries)) state.entries = [];
+    if (!Array.isArray(state.notes)) state.notes = [];
+  }
+  function persist() { try { localStorage.setItem(KEY, JSON.stringify(state.entries)); } catch (e) {} }
+  function persistNotes() { try { localStorage.setItem(NKEY, JSON.stringify(state.notes)); } catch (e) {} }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  /* ---------- 问候与连续天数 ---------- */
+  function greeting() {
+    const h = new Date().getHours();
+    if (h >= 5 && h < 11) return '早上好';
+    if (h >= 11 && h < 13) return '中午好';
+    if (h >= 13 && h < 18) return '下午好';
+    if (h >= 18 && h < 23) return '晚上好';
+    return '夜深了';
+  }
+  function calcStreak() {
+    if (!state.entries.length) return 0;
+    const days = {};
+    state.entries.forEach(e => { days[dayKey(e.ts)] = true; });
+    const d = new Date();
+    if (!days[dayKey(d.getTime())]) {
+      d.setDate(d.getDate() - 1);
+      if (!days[dayKey(d.getTime())]) return 0;
+    }
+    let n = 0;
+    while (days[dayKey(d.getTime())]) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  function renderStreak() { $('#streakNum').textContent = calcStreak(); }
+
+  /* ---------- 记录页 ---------- */
+  function buildMoods() {
+    const grid = $('#moodGrid');
+    grid.innerHTML = '';
+    MOODS.forEach(function (m) {
+      const b = document.createElement('button');
+      b.className = 'mood';
+      b.type = 'button';
+      b.dataset.mood = m.id;
+      b.setAttribute('aria-pressed', 'false');
+      b.style.setProperty('--c', m.color);
+      b.style.setProperty('--tint', hexA(m.color, 0.13));
+      b.style.setProperty('--ring', hexA(m.color, 0.22));
+      b.innerHTML = '<span class="em">' + m.emoji + '</span><span class="lb">' + m.label + '</span>';
+      b.addEventListener('click', function () { selectMood(m.id); });
+      grid.appendChild(b);
+    });
+  }
+
+  function buildIntensity() {
+    const wrap = $('#intensityDots');
+    wrap.innerHTML = '';
+    for (let i = 1; i <= 5; i++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dot' + (i === state.intensity ? ' on' : '');
+      b.textContent = i;
+      b.setAttribute('aria-label', '强度 ' + i + ' ' + INTENSITY_LABEL[i]);
+      b.addEventListener('click', function () {
+        state.intensity = i;
+        $$('#intensityDots .dot').forEach(function (d, idx) {
+          d.classList.toggle('on', idx + 1 === i);
+        });
+        $('#intensityHint').textContent = INTENSITY_LABEL[i];
+      });
+      wrap.appendChild(b);
+    }
+  }
+
+  function buildTags() {
+    const wrap = $('#tagChips');
+    wrap.innerHTML = '';
+    TAGS.forEach(function (t) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = t;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function () {
+        if (state.tags.has(t)) { state.tags.delete(t); b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }
+        else { state.tags.add(t); b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); }
+      });
+      wrap.appendChild(b);
+    });
+  }
+
+  function selectMood(id) {
+    state.mood = id;
+    $$('#moodGrid .mood').forEach(function (b) {
+      const on = b.dataset.mood === id;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $('#intensityBlock').hidden = false;
+    $('#tagBlock').hidden = false;
+    $('#noteBlock').hidden = false;
+    $('#saveBtn').disabled = false;
+    $('#intensityHint').textContent = INTENSITY_LABEL[state.intensity];
+  }
+
+  function resetForm() {
+    state.mood = null;
+    state.intensity = 3;
+    state.tags = new Set();
+    $('#noteInput').value = '';
+    $('#noteCount').textContent = '0';
+    $$('#moodGrid .mood').forEach(function (b) { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); });
+    $$('#tagChips .chip').forEach(function (c) { c.classList.remove('on'); c.setAttribute('aria-pressed', 'false'); });
+    buildIntensity();
+    $('#intensityBlock').hidden = true;
+    $('#tagBlock').hidden = true;
+    $('#noteBlock').hidden = true;
+    $('#saveBtn').disabled = true;
+  }
+
+  function saveEntry() {
+    if (!state.mood) return;
+    const entry = {
+      id: uid(),
+      ts: Date.now(),
+      mood: state.mood,
+      intensity: state.intensity,
+      tags: Array.from(state.tags),
+      note: $('#noteInput').value.trim()
+    };
+    state.entries.push(entry);
+    persist();
+    renderStreak();
+    resetForm();
+    renderTodayCard();
+    toast('已记下，谢谢你愿意看见自己');
+    renderTrend();
+    renderCareRec();
+  }
+
+  function renderTodayCard() {
+    const card = $('#todayCard');
+    const today = dayKey(Date.now());
+    const list = state.entries.filter(e => dayKey(e.ts) === today).sort((a, b) => b.ts - a.ts);
+    if (!list.length) { card.hidden = true; return; }
+    const e = list[0];
+    const m = moodById(e.mood);
+    card.hidden = false;
+    card.innerHTML =
+      '<div class="tc-head"><span class="tc-em">' + m.emoji + '</span><div>' +
+      '<div class="tc-title">今天已记录 ' + list.length + ' 次</div>' +
+      '<div class="tc-mood">' + m.label + ' · ' + INTENSITY_LABEL[e.intensity] + '</div>' +
+      '</div></div>' +
+      (e.note ? '<p class="tc-note">「' + escapeHtml(e.note) + '」</p>' : '') +
+      (e.tags.length ? '<div class="tc-tags">' + e.tags.map(t => '<span class="tc-tag">' + t + '</span>').join('') + '</div>' : '') +
+      '<div class="tc-actions">' +
+      '<button class="ghost small" data-jump="care">去做点什么</button>' +
+      '<button class="ghost small" data-jump="again">再记一条</button>' +
+      '</div>';
+    $$('[data-jump]', card).forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.jump === 'care') switchView('care');
+        else { resetForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      });
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  /* ---------- 趋势页 ---------- */
+  function last14() {
+    const out = [];
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(base.getTime() - i * 86400000);
+      const key = dayKey(d.getTime());
+      const items = state.entries.filter(e => dayKey(e.ts) === key);
+      const score = items.length ? items.reduce((s, e) => s + moodById(e.mood).score, 0) / items.length : null;
+      out.push({ key: key, ts: d.getTime(), score: score, count: items.length, mood: items.length ? items[items.length - 1].mood : null });
+    }
+    return out;
+  }
+
+  function renderTrend() {
+    const has = state.entries.length > 0;
+    $('#trendEmpty').hidden = has;
+    ['#chartCard', '#distCard', '#triggerCard'].forEach(function (sel) { $(sel).hidden = !has; });
+    if (!has) return;
+
+    const avg = state.entries.reduce((s, e) => s + moodById(e.mood).score, 0) / state.entries.length;
+    const days = {};
+    state.entries.forEach(e => { days[dayKey(e.ts)] = true; });
+    const counts = {};
+    state.entries.forEach(e => { counts[e.mood] = (counts[e.mood] || 0) + 1; });
+    const topId = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+
+    $('#statAvg').textContent = avg.toFixed(1);
+    $('#statDays').textContent = Object.keys(days).length;
+    $('#statTop').textContent = moodById(topId).label;
+
+    renderChart();
+    renderDist(counts);
+    renderTriggers();
+  }
+
+  function renderChart() {
+    const days = last14();
+    const W = 330, H = 158, L = 26, R = 8, T = 12, B = 122;
+    const n = 13;
+    const X = i => L + (i * (W - L - R)) / n;
+    const Y = s => T + ((5 - s) / 4) * (B - T);
+    const pts = [];
+    days.forEach(function (d, i) { if (d.score !== null) pts.push({ i: i, x: X(i), y: Y(d.score), s: d.score, mood: d.mood }); });
+
+    let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="最近 14 天情绪变化">';
+    svg += '<defs>';
+    svg += '<linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#FF9A76"/><stop offset="100%" stop-color="#8E7CF0"/></linearGradient>';
+    svg += '<linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFB9A4" stop-opacity=".45"/><stop offset="100%" stop-color="#FFB9A4" stop-opacity="0"/></linearGradient>';
+    svg += '</defs>';
+
+    [5, 3, 1].forEach(function (s) {
+      svg += '<line class="grid" x1="' + L + '" y1="' + Y(s) + '" x2="' + (W - R) + '" y2="' + Y(s) + '"/>';
+      svg += '<text class="axis" x="' + (L - 6) + '" y="' + (Y(s) + 3) + '" text-anchor="end">' + s + '</text>';
+    });
+
+    [0, 4, 8, 13].forEach(function (i) {
+      svg += '<text class="axis" x="' + X(i) + '" y="142" text-anchor="middle">' + fmtMD(days[i].ts) + '</text>';
+    });
+
+    if (pts.length === 0) {
+      svg += '<line class="empty-line" x1="' + L + '" y1="' + Y(3) + '" x2="' + (W - R) + '" y2="' + Y(3) + '"/>';
+      svg += '<text class="axis" x="' + (W / 2) + '" y="' + (Y(3) - 10) + '" text-anchor="middle">最近 14 天还没有记录</text>';
+    } else if (pts.length === 1) {
+      svg += '<circle class="pt" cx="' + pts[0].x + '" cy="' + pts[0].y + '" r="5" fill="' + moodById(pts[0].mood).color + '"/>';
+    } else {
+      const line = pts.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ');
+      const area = 'M' + pts[0].x.toFixed(1) + ',' + (B - 4) + ' L' + pts.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' L') +
+        ' L' + pts[pts.length - 1].x.toFixed(1) + ',' + (B - 4) + ' Z';
+      svg += '<path class="area" d="' + area + '"/>';
+      svg += '<polyline class="line" points="' + line + '"/>';
+      pts.forEach(function (p) {
+        svg += '<circle class="pt" cx="' + p.x + '" cy="' + p.y + '" r="3.8" fill="' + moodById(p.mood).color + '"/>';
+      });
+    }
+    svg += '</svg>';
+    $('#chartWrap').innerHTML = svg;
+
+    const recent = days.filter(d => d.score !== null).length;
+    $('#chartHint').textContent = recent ? recent + ' 天有记录' : '';
+  }
+
+  function renderDist(counts) {
+    const total = state.entries.length;
+    const items = MOODS.filter(m => counts[m.id]).sort((a, b) => counts[b.id] - counts[a.id]);
+    const bar = items.map(m => '<span style="width:' + (counts[m.id] / total * 100) + '%;background:' + m.color + '"></span>').join('');
+    const legend = items.map(m =>
+      '<div class="dist-item"><i style="background:' + m.color + '"></i>' + m.label +
+      '<b>' + Math.round(counts[m.id] / total * 100) + '%</b></div>'
+    ).join('');
+    $('#distWrap').innerHTML = '<div class="dist-bar">' + bar + '</div><div class="dist-legend">' + legend + '</div>';
+  }
+
+  function renderTriggers() {
+    const map = {};
+    state.entries.forEach(function (e) {
+      e.tags.forEach(function (t) {
+        if (!map[t]) map[t] = { n: 0, sum: 0 };
+        map[t].n++;
+        map[t].sum += moodById(e.mood).score;
+      });
+    });
+    const list = Object.keys(map).map(function (t) {
+      return { tag: t, n: map[t].n, avg: map[t].sum / map[t].n };
+    }).sort((a, b) => b.n - a.n).slice(0, 6);
+
+    if (!list.length) {
+      $('#triggerWrap').innerHTML = '<p class="about muted">记录时选一下触发因素，这里会慢慢显出规律。</p>';
+      return;
+    }
+    const max = list[0].n;
+    $('#triggerWrap').innerHTML = list.map(function (it) {
+      const color = it.avg >= 4 ? '#45C1AB' : it.avg >= 3 ? '#FFAE4D' : it.avg >= 2 ? '#FF8F6B' : '#9C8FD8';
+      return '<div class="trig">' +
+        '<div class="trig-top"><span>' + it.tag + '</span><span>' + it.n + ' 次 · 平均心情 ' + it.avg.toFixed(1) + '</span></div>' +
+        '<div class="trig-track"><div class="trig-fill" style="width:' + (it.n / max * 100) + '%;background:' + color + '"></div></div>' +
+        '</div>';
+    }).join('');
+  }
+
+  /* ---------- 关怀页 ---------- */
+  function renderCareRec() {
+    const recent = state.entries.slice().sort((a, b) => b.ts - a.ts).slice(0, 5);
+    const lead = $('#careLead');
+    const tag = $('#recTag');
+    const text = $('#recText');
+
+    if (!recent.length) {
+      lead.textContent = '这里有几个随时能用的小方法。';
+      tag.textContent = '此刻';
+      text.textContent = '记录一次心情之后，我会根据你的状态推荐更贴合的方法。';
+      return;
+    }
+    const avg = recent.reduce((s, e) => s + moodById(e.mood).score, 0) / recent.length;
+
+    // 最常出现的触发因素
+    const tagMap = {};
+    recent.forEach(e => e.tags.forEach(t => { tagMap[t] = (tagMap[t] || 0) + 1; }));
+    const topTag = Object.keys(tagMap).sort((a, b) => tagMap[b] - tagMap[a])[0];
+
+    let msg;
+    if (avg <= 2.2) {
+      tag.textContent = '最近偏低落';
+      msg = '最近几次记录的情绪偏低，先别急着解决问题。现在可以做两轮 4-7-8 呼吸，或者戴上耳机，让声音空间陪你待一会儿。';
+      lead.textContent = '今天不必表现得很好。';
+    } else if (avg <= 3.2) {
+      tag.textContent = '有点消耗';
+      msg = '最近有点累了吧。先把睡眠和身体照顾好，再挑一件很小的、能完成的事，找回一点掌控感。';
+      lead.textContent = '先补充能量，再谈效率。';
+    } else {
+      tag.textContent = '状态不错';
+      msg = '最近的记录整体还不错。记得把这份稳定留一点给自己，也可以顺手记下来：是什么在支撑你？';
+      lead.textContent = '把好的部分也记录下来。';
+    }
+    if (topTag) msg += '「' + topTag + '」是最近最常出现的触发因素，下次它出现时，可以试着先停三秒再回应。';
+    text.textContent = msg;
+  }
+
+  /* ---------- 呼吸 / 身体扫描 ---------- */
+  var practice = { mode: null, running: false, timer: null, phase: 0, cycle: 0, left: 0, step: 0 };
+
+  var PHASES = [
+    { name: '吸气', dur: 4, scale: 1.0 },
+    { name: '屏住', dur: 7, scale: 1.0 },
+    { name: '呼气', dur: 8, scale: 0.72 }
+  ];
+
+  function openPractice(mode) {
+    practice.mode = mode;
+    practice.phase = 0;
+    practice.cycle = 0;
+    practice.step = 0;
+    practice.left = 0;
+    practice.running = false;
+    var orb = $('#breathOrb');
+    orb.style.transitionDuration = '0s';
+    orb.style.transform = 'scale(.72)';
+    $('#practiceKicker').textContent = mode === 'breath' ? '4-7-8 呼吸' : '身体扫描';
+    $('#practicePhase').textContent = mode === 'breath' ? '准备好了就开始' : SCAN_STEPS[0];
+    $('#practiceSub').textContent = mode === 'breath' ? '跟着圆圈的节奏呼吸' : '把注意力放在那里，不用改变什么';
+    $('#orbText').textContent = mode === 'breath' ? '准备' : '3:00';
+    $('#cycleCount').textContent = mode === 'breath' ? '第 0 轮' : '第 1 / 9 步';
+    $('#practiceBtn').textContent = '开始';
+    $('#practice').hidden = false;
+  }
+
+  function closePractice() {
+    stopPractice();
+    $('#practice').hidden = true;
+    var orb = $('#breathOrb');
+    orb.style.transitionDuration = '0s';
+    orb.style.transform = 'scale(.72)';
+  }
+
+  function stopPractice() {
+    practice.running = false;
+    clearInterval(practice.timer);
+    practice.timer = null;
+  }
+
+  function startPractice() {
+    var orb = $('#breathOrb');
+    practice.running = true;
+    $('#practiceBtn').textContent = '停止';
+    if (practice.mode === 'breath') {
+      practice.phase = 0;
+      practice.cycle = 1;
+      applyBreathPhase();
+    } else {
+      practice.step = 0;
+      practice.left = 20;
+      orb.style.transitionDuration = '0s';
+      orb.style.transform = 'scale(.92)';
+      $('#practicePhase').textContent = SCAN_STEPS[0];
+      $('#orbText').textContent = '20';
+      $('#cycleCount').textContent = '第 1 / 9 步';
+    }
+    clearInterval(practice.timer);
+    practice.timer = setInterval(tickPractice, 1000);
+  }
+
+  function applyBreathPhase() {
+    var p = PHASES[practice.phase];
+    var orb = $('#breathOrb');
+    practice.left = p.dur;
+    orb.style.transitionDuration = p.dur + 's';
+    orb.style.transform = 'scale(' + p.scale + ')';
+    $('#practicePhase').textContent = p.name;
+    $('#practiceSub').textContent = p.name === '屏住' ? '保持放松，不用用力' : '用鼻子吸气，用嘴呼气';
+    $('#orbText').textContent = p.dur;
+    $('#cycleCount').textContent = '第 ' + practice.cycle + ' 轮';
+  }
+
+  function tickPractice() {
+    if (!practice.running) return;
+    if (practice.mode === 'breath') {
+      practice.left--;
+      $('#orbText').textContent = Math.max(practice.left, 1);
+      if (practice.left <= 0) {
+        practice.phase = (practice.phase + 1) % PHASES.length;
+        if (practice.phase === 0) {
+          practice.cycle++;
+          if (practice.cycle > 6) { stopPractice(); $('#practicePhase').textContent = '完成 6 轮，做得很好'; $('#practiceSub').textContent = '慢慢回到日常节奏'; $('#orbText').textContent = '✓'; $('#practiceBtn').textContent = '再来一次'; return; }
+        }
+        applyBreathPhase();
+      }
+    } else {
+      practice.left--;
+      $('#orbText').textContent = Math.max(practice.left, 1);
+      if (practice.left <= 0) {
+        practice.step++;
+        if (practice.step >= SCAN_STEPS.length) {
+          stopPractice();
+          $('#practicePhase').textContent = '扫描结束';
+          $('#practiceSub').textContent = '回到当下，慢慢睁开眼睛';
+          $('#orbText').textContent = '✓';
+          $('#practiceBtn').textContent = '再来一次';
+          return;
+        }
+        practice.left = 20;
+        $('#orbText').textContent = 20;
+        $('#practicePhase').textContent = SCAN_STEPS[practice.step];
+        $('#cycleCount').textContent = '第 ' + (practice.step + 1) + ' / ' + SCAN_STEPS.length + ' 步';
+      }
+    }
+  }
+
+  /* ---------- 声音空间 ---------- */
+  var sound = { ctx: null, master: null, nodes: [], playing: false, vol: 0.45 };
+
+  function playSound() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { toast('这个浏览器不支持声音合成'); return; }
+      sound.ctx = new AC();
+      var ctx = sound.ctx;
+      var master = ctx.createGain();
+      master.gain.value = 0;
+      master.connect(ctx.destination);
+      sound.master = master;
+
+      // 柔和和声
+      [174.61, 220.0, 261.63, 329.63].forEach(function (f, i) {
+        var osc = ctx.createOscillator();
+        var g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        g.gain.value = 0.05 - i * 0.008;
+        var lfo = ctx.createOscillator();
+        var lg = ctx.createGain();
+        lfo.frequency.value = 0.06 + i * 0.017;
+        lg.gain.value = 0.02;
+        lfo.connect(lg); lg.connect(g.gain);
+        osc.connect(g); g.connect(master);
+        osc.start(); lfo.start();
+        sound.nodes.push(osc, lfo);
+      });
+
+      // 雨声：白噪声 + 带通
+      var len = ctx.sampleRate * 2;
+      var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      var data = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
+      var noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      noise.loop = true;
+      var bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1400;
+      bp.Q.value = 0.6;
+      var ng = ctx.createGain();
+      ng.gain.value = 0.16;
+      noise.connect(bp); bp.connect(ng); ng.connect(master);
+      noise.start();
+      sound.nodes.push(noise);
+
+      master.gain.setTargetAtTime(sound.vol, ctx.currentTime, 0.8);
+      if (ctx.state === 'suspended') ctx.resume();
+      sound.playing = true;
+      $('#soundBtn').textContent = '暂停';
+      toast('戴上耳机会更好');
+    } catch (e) {
+      toast('声音启动失败，换个浏览器试试');
+    }
+  }
+
+  function stopSound() {
+    if (!sound.ctx) return;
+    try {
+      var ctx = sound.ctx;
+      sound.master.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+      var nodes = sound.nodes;
+      sound.nodes = [];
+      sound.playing = false;
+      $('#soundBtn').textContent = '播放';
+      setTimeout(function () {
+        nodes.forEach(function (n) { try { n.stop(); } catch (e) {} });
+        try { ctx.close(); } catch (e) {}
+        sound.ctx = null;
+        sound.master = null;
+      }, 700);
+    } catch (e) {}
+  }
+
+  /* ---------- 便签 ---------- */
+  function renderNotes() {
+    var wrap = $('#noteList');
+    if (!state.notes.length) { wrap.innerHTML = ''; return; }
+    wrap.innerHTML = state.notes.slice().reverse().map(function (n) {
+      return '<div class="note-item"><span>' + escapeHtml(n.text) + '</span>' +
+        '<button data-del="' + n.id + '" aria-label="删除">删除</button></div>';
+    }).join('');
+    $$('[data-del]', wrap).forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.notes = state.notes.filter(function (n) { return n.id !== b.dataset.del; });
+        persistNotes();
+        renderNotes();
+        toast('已删除');
+      });
+    });
+  }
+
+  /* ---------- 我的 ---------- */
+  function renderMe() {
+    var total = state.entries.length;
+    var days = {};
+    state.entries.forEach(function (e) { days[dayKey(e.ts)] = true; });
+    $('#meTotal').textContent = total + ' 条';
+    $('#meDays').textContent = Object.keys(days).length + ' 天';
+    if (total) {
+      var first = state.entries.slice().sort(function (a, b) { return a.ts - b.ts; })[0];
+      $('#meFirst').textContent = fmtFull(first.ts);
+    } else {
+      $('#meFirst').textContent = '—';
+    }
+  }
+
+  function exportData() {
+    var payload = { app: 'xinyu', exportedAt: new Date().toISOString(), entries: state.entries, notes: state.notes };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'xinyu-' + dayKey(Date.now()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    toast('已导出');
+  }
+
+  function clearAll() {
+    if (!confirm('确定清空全部记录和便签吗？此操作不可恢复。')) return;
+    state.entries = [];
+    state.notes = [];
+    persist(); persistNotes();
+    renderAll();
+    toast('已清空');
+  }
+
+  /* ---------- 示例数据 ---------- */
+  function loadDemo() {
+    var samples = [
+      { d: 12, h: 21, mood: 'tired',  intensity: 4, tags: ['学业/工作', '睡眠'], note: '赶完课程作业，脑子是木的。' },
+      { d: 11, h: 9,  mood: 'anxious', intensity: 4, tags: ['学业/工作', '自我要求'], note: '一想到汇报就心跳加快，怕自己讲不好。' },
+      { d: 10, h: 19, mood: 'calm',   intensity: 3, tags: ['社交'], note: '和朋友吃了顿饭，聊完轻松很多。' },
+      { d: 8,  h: 22, mood: 'down',   intensity: 4, tags: ['人际关系', '自我要求'], note: '被否定了，一直在想是不是自己的问题。' },
+      { d: 7,  h: 8,  mood: 'anxious', intensity: 3, tags: ['学业/工作'], note: '早上醒来第一件事就是看消息。' },
+      { d: 5,  h: 20, mood: 'grateful', intensity: 4, tags: ['社交'], note: '室友帮我带了晚饭，心里很暖。' },
+      { d: 4,  h: 23, mood: 'tired',  intensity: 3, tags: ['睡眠'], note: '熬夜刷手机，越刷越清醒。' },
+      { d: 2,  h: 18, mood: 'happy',  intensity: 4, tags: ['学业/工作'], note: '把拖了很久的事情做完了，很有成就感。' },
+      { d: 1,  h: 21, mood: 'calm',   intensity: 3, tags: ['家庭'], note: '和家里通了电话，说了说近况。' }
+    ];
+    samples.forEach(function (s) {
+      var t = new Date();
+      t.setDate(t.getDate() - s.d);
+      t.setHours(s.h, Math.floor(Math.random() * 50), 0, 0);
+      state.entries.push({
+        id: uid(), ts: t.getTime(), mood: s.mood, intensity: s.intensity, tags: s.tags.slice(), note: s.note
+      });
+    });
+    persist();
+    renderAll();
+    switchView('trend');
+    toast('示例数据已载入，可随时清空');
+  }
+
+  /* ---------- 导航 ---------- */
+  function switchView(name) {
+    state.view = name;
+    $$('.view').forEach(function (v) { v.classList.toggle('is-active', v.id === 'view-' + name); });
+    $$('.tab').forEach(function (t) {
+      var on = t.dataset.view === name;
+      t.classList.toggle('is-active', on);
+      if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (name === 'trend') renderTrend();
+    if (name === 'care') renderCareRec();
+    if (name === 'me') renderMe();
+  }
+
+  /* ---------- 初始化 ---------- */
+  function renderAll() {
+    renderStreak();
+    renderTodayCard();
+    renderTrend();
+    renderCareRec();
+    renderNotes();
+    renderMe();
+  }
+
+  function bind() {
+    $('#saveBtn').addEventListener('click', saveEntry);
+    $('#noteInput').addEventListener('input', function () { $('#noteCount').textContent = this.value.length; });
+    $$('.tab').forEach(function (t) { t.addEventListener('click', function () { switchView(t.dataset.view); }); });
+
+    $('#emptyGoRecord').addEventListener('click', function () { switchView('record'); });
+    $('#loadDemo').addEventListener('click', loadDemo);
+
+    $$('[data-action]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var a = b.dataset.action;
+        if (a === 'breath' || a === 'scan') openPractice(a);
+        if (a === 'sound') { if (sound.playing) stopSound(); else playSound(); }
+        if (a === 'action') {
+          var next = ACTIONS[Math.floor(Math.random() * ACTIONS.length)];
+          $('#actionText').textContent = next;
+        }
+      });
+    });
+
+    $('#soundVol').addEventListener('input', function () {
+      sound.vol = this.value / 100;
+      if (sound.master) sound.master.gain.setTargetAtTime(sound.vol, sound.ctx.currentTime, 0.15);
+    });
+
+    $('#practiceBtn').addEventListener('click', function () {
+      if (practice.running) { stopPractice(); $('#practiceBtn').textContent = '继续'; $('#practicePhase').textContent = '已暂停'; return; }
+      if (practice.mode === 'breath' && practice.cycle > 6) { practice.cycle = 0; practice.phase = 0; }
+      if (practice.mode === 'scan' && practice.step >= SCAN_STEPS.length) { practice.step = 0; }
+      startPractice();
+    });
+    $('#practiceClose').addEventListener('click', closePractice);
+    $('#practice').addEventListener('click', function (e) { if (e.target === this) closePractice(); });
+
+    $('#saveNote').addEventListener('click', function () {
+      var v = $('#selfNote').value.trim();
+      if (!v) { toast('先写一句吧'); return; }
+      state.notes.push({ id: uid(), ts: Date.now(), text: v });
+      persistNotes();
+      $('#selfNote').value = '';
+      renderNotes();
+      toast('已保存，难过的时候回来看看');
+    });
+
+    $('#exportBtn').addEventListener('click', exportData);
+    $('#clearBtn').addEventListener('click', clearAll);
+  }
+
+  function init() {
+    load();
+    $('#greetLine').textContent = greeting();
+    $('#tipText').textContent = TIPS[new Date().getDate() % TIPS.length];
+    buildMoods();
+    buildIntensity();
+    buildTags();
+    bind();
+    renderAll();
+    $('#orbText').textContent = '准备';
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
