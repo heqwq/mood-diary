@@ -256,7 +256,8 @@ textarea::placeholder{color:#BDB6CB}
 .care p{font-size:12.5px;color:var(--muted);line-height:1.65}
 .care button{margin-top:auto;align-self:flex-start;margin-top:12px}
 .sound-row{display:flex;align-items:center;gap:10px;margin-top:12px}
-.sound-row input[type=range]{flex:1;accent-color:#8E7CF0;height:4px}
+.sound-row button{flex:none;white-space:nowrap;padding:0 14px}
+.sound-row input[type=range]{flex:1;min-width:0;accent-color:#8E7CF0;height:4px}
 .note-row{display:flex;gap:8px;margin-top:12px}
 .note-row input{
   flex:1;min-width:0;border:none;background:#FBF7FB;border-radius:12px;padding:11px 13px;font-size:12.5px;

@@ -377,40 +377,42 @@
   }
 
   /* ---------- 关怀页 ---------- */
+  const CARE_TIPS = {
+    anxious: '先做两轮 4-7-8 呼吸，让心跳慢下来，再去想下一步。现在不适合逼自己做决定。',
+    angry: '先离开让你上火的现场 10 分钟，走一走。身体把火气代谢掉之后，话会好说很多。',
+    down: '先别分析对错，也别急着振作。写一句给自己的话，用对朋友说话的那种语气。',
+    tired: '今天早点睡，比任何效率方法都重要。可以放一点声音空间，让脑子先停下来。',
+    calm: '把此刻的平静记下来：是什么让你感觉稳？它会成为以后可以回去的锚点。',
+    happy: '把让你开心的事写具体一点——谁、在哪、发生了什么。以后翻回来会更暖。',
+    grateful: '把这份感激告诉对方，哪怕只发一句话。关系会因此更牢一点。'
+  };
+
   function renderCareRec() {
-    const recent = state.entries.slice().sort((a, b) => b.ts - a.ts).slice(0, 5);
+    const list = state.entries.slice().sort(function (a, b) { return b.ts - a.ts; });
     const lead = $('#careLead');
     const tag = $('#recTag');
     const text = $('#recText');
 
-    if (!recent.length) {
+    if (!list.length) {
       lead.textContent = '这里有几个随时能用的小方法。';
       tag.textContent = '此刻';
       text.textContent = '记录一次心情之后，我会根据你的状态推荐更贴合的方法。';
       return;
     }
-    const avg = recent.reduce((s, e) => s + moodById(e.mood).score, 0) / recent.length;
 
-    // 最常出现的触发因素
+    const latest = list[0];
+    const m = moodById(latest.mood);
+
+    // 最近 8 条里最常出现的触发因素
     const tagMap = {};
-    recent.forEach(e => e.tags.forEach(t => { tagMap[t] = (tagMap[t] || 0) + 1; }));
-    const topTag = Object.keys(tagMap).sort((a, b) => tagMap[b] - tagMap[a])[0];
+    list.slice(0, 8).forEach(function (e) { e.tags.forEach(function (t) { tagMap[t] = (tagMap[t] || 0) + 1; }); });
+    const topTag = Object.keys(tagMap).sort(function (a, b) { return tagMap[b] - tagMap[a]; })[0];
 
-    let msg;
-    if (avg <= 2.2) {
-      tag.textContent = '最近偏低落';
-      msg = '最近几次记录的情绪偏低，先别急着解决问题。现在可以做两轮 4-7-8 呼吸，或者戴上耳机，让声音空间陪你待一会儿。';
-      lead.textContent = '今天不必表现得很好。';
-    } else if (avg <= 3.2) {
-      tag.textContent = '有点消耗';
-      msg = '最近有点累了吧。先把睡眠和身体照顾好，再挑一件很小的、能完成的事，找回一点掌控感。';
-      lead.textContent = '先补充能量，再谈效率。';
-    } else {
-      tag.textContent = '状态不错';
-      msg = '最近的记录整体还不错。记得把这份稳定留一点给自己，也可以顺手记下来：是什么在支撑你？';
-      lead.textContent = '把好的部分也记录下来。';
-    }
-    if (topTag) msg += '「' + topTag + '」是最近最常出现的触发因素，下次它出现时，可以试着先停三秒再回应。';
+    tag.textContent = '最近一次 · ' + m.label;
+    lead.textContent = m.score >= 4 ? '把好的部分也记录下来。' : '今天不必表现得很好。';
+
+    let msg = CARE_TIPS[latest.mood] || '先做两轮呼吸，把自己从思绪里捞出来。';
+    if (topTag) msg += '另外，「' + topTag + '」在最近的记录里出现得最多，它可能值得你多留意一点。';
     text.textContent = msg;
   }
 
