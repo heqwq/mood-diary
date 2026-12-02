@@ -934,7 +934,6 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     try { localStorage.setItem(EXPORT_KEY, String(Date.now())); } catch (e) {}
     renderExportReminder();
-    renderBackupTip();
     var btn = $('#exportBtn');
     if (btn) {
       var oldText = btn.textContent;
@@ -1287,42 +1286,6 @@
     $('#onboardDemo').addEventListener('click', function () { finish(); loadDemo(); });
   }
 
-  /* ---------- 备份提醒 ---------- */
-  function renderBackupTip() {
-    const tip = $('#backupTip');
-    if (!tip) return;
-    if (state.entries.length < 10) { tip.hidden = true; return; }
-
-    let lastExport = 0;
-    try { lastExport = Number(localStorage.getItem(EXPORT_KEY)) || 0; } catch (e) {}
-    let snooze = 0;
-    try { snooze = Number(localStorage.getItem(BACKUP_SNOOZE_KEY)) || 0; } catch (e) {}
-
-    const now = Date.now();
-    const stale = !lastExport || now - lastExport > 30 * 86400000;
-    if (!stale || now - snooze < 7 * 86400000) { tip.hidden = true; return; }
-
-    $('#backupTipText').textContent = '已记录 ' + state.entries.length + ' 条' +
-      (lastExport ? '，上次导出是 ' + Math.floor((now - lastExport) / 86400000) + ' 天前' : '，还没导出过备份') +
-      '。清浏览器数据会全丢，建议导一份。';
-    tip.hidden = false;
-  }
-
-  function bindBackupTip() {
-    const tip = $('#backupTip');
-    if (!tip) return;
-    $('#backupGo').addEventListener('click', function () {
-      switchView('me');
-      const btn = $('#exportBtn');
-      if (btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-    $('#backupLater').addEventListener('click', function () {
-      try { localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now())); } catch (e) {}
-      tip.hidden = true;
-      toast('好，7 天后再提醒你。这 7 天里记下的，都会在。');
-    });
-  }
-
   /* ---------- 导入/导出位置提示 ---------- */
   function setupImportHint() {
     const ua = navigator.userAgent;
@@ -1437,8 +1400,6 @@
     setupWxNote();
     setupImportHint();
     setupOnboard();
-    bindBackupTip();
-    renderBackupTip();
     renderAll();
     updatePhotoControls();
     $('#orbText').textContent = '准备';
