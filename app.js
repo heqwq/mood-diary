@@ -1242,6 +1242,16 @@
     try { dismissed = localStorage.getItem('xinyu.wxNoteDismissed') === '1'; } catch (e) {}
     if (dismissed) return;
     $('#wxNote').hidden = false;
+    var copyBtn = $('#wxCopy');
+    if (copyBtn) copyBtn.addEventListener('click', function () {
+      var url = location.href;
+      var done = function () { toast('链接已复制，去浏览器粘贴打开'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(function () { window.prompt('复制这个链接：', url); });
+      } else {
+        window.prompt('复制这个链接：', url);
+      }
+    });
     $('#wxNoteClose').addEventListener('click', function () {
       $('#wxNote').hidden = true;
       try { localStorage.setItem('xinyu.wxNoteDismissed', '1'); } catch (e) {}
@@ -1332,6 +1342,9 @@
     renderAll();
     $('#orbText').textContent = '准备';
     openPhotoDB().catch(function () {});
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -7,6 +7,11 @@
 <meta name="description" content="一个低门槛的情绪记录与自我关怀工具：记录情绪波动、看见触发因素、获得呼吸练习与自助调节方案。数据只留在你自己的浏览器里。" />
 <meta name="theme-color" content="#FBF7F2" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23FF8F6B'/%3E%3Cpath d='M20 40c4-12 10-18 12-18s8 6 12 18' stroke='%23fff' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='23' r='3.5' fill='%23fff'/%3E%3C/svg%3E" />
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="心屿" />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -44,8 +49,11 @@
       </div>
 
       <div class="wx-note" id="wxNote" hidden>
-        <p>你正在微信内置浏览器里打开，这里的记录和系统浏览器不互通，换浏览器会像「数据丢了」。建议用系统浏览器打开，或定期在「我的」里导出 JSON 备份。</p>
-        <button type="button" id="wxNoteClose" aria-label="关闭提示">×</button>
+        <p>你在微信里打开，这里和系统浏览器的数据不互通，存储空间也更小。建议：点右上角「…」→「在浏览器打开」，再在浏览器里「添加到主屏幕」，以后点图标就能进，不用再复制链接。</p>
+        <div class="wx-actions">
+          <button type="button" class="ghost small" id="wxCopy">复制链接</button>
+          <button type="button" class="ghost small" id="wxNoteClose">知道了</button>
+        </div>
       </div>
 
       <div class="moods" id="moodGrid" role="group" aria-label="选择此刻的情绪"></div>

@@ -393,7 +393,9 @@ textarea::placeholder{color:#BDB6CB}
   background:#FFF6EC;border-radius:16px;box-shadow:inset 0 0 0 1px #F5E3D0;
   font-size:12px;color:#8A6D4F;line-height:1.7;
 }
-.wx-note button{position:absolute;top:6px;right:8px;width:26px;height:26px;border-radius:50%;font-size:16px;color:#C9A98C;line-height:1}
+.wx-note #wxNoteClose{position:absolute;top:6px;right:8px;width:26px;height:26px;border-radius:50%;font-size:16px;color:#C9A98C;line-height:1}
+.wx-actions{display:flex;gap:8px;margin-top:10px}
+.wx-actions .ghost{background:#fff;box-shadow:inset 0 0 0 1px #F0DCC6;color:#8A6D4F}
 
 /* 趋势照片墙 */
 .pd-day{margin-bottom:14px}
