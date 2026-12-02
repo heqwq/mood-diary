@@ -943,7 +943,18 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     try { localStorage.setItem(EXPORT_KEY, String(Date.now())); } catch (e) {}
     renderExportReminder();
-    toast(photoWarn ? '已导出，但照片读取失败，本次不含照片' : '已导出：' + fileName);
+    renderBackupTip();
+    var btn = $('#exportBtn');
+    if (btn) {
+      var oldText = btn.textContent;
+      btn.textContent = '已备份 ✓';
+      btn.disabled = true;
+      setTimeout(function () { btn.textContent = oldText; btn.disabled = false; }, 2200);
+    }
+    var photoCount = state.entries.reduce(function (sum, e) { return sum + entryPhotoCount(e); }, 0);
+    toast(photoWarn
+      ? '已导出，但照片读取失败，本次不含照片'
+      : '已导出 ' + state.entries.length + ' 条记录、' + photoCount + ' 张照片：' + fileName);
   }
 
   function readFileText(file) {
@@ -1317,6 +1328,7 @@
     $('#backupLater').addEventListener('click', function () {
       try { localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now())); } catch (e) {}
       tip.hidden = true;
+      toast('好，7 天后再提醒你。这 7 天里记下的，都会在。');
     });
   }
 
