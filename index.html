@@ -59,6 +59,15 @@
         <div class="block-head"><span>想留下点什么吗？</span><span class="hint">可选</span></div>
         <textarea id="noteInput" maxlength="200" rows="3" placeholder="发生了什么，当时你脑子里在想什么……"></textarea>
         <div class="counter"><span id="noteCount">0</span>/200</div>
+        <div class="photo-row">
+          <label class="photo-add" for="photoInput">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.4"/></svg>
+            加一张照片
+          </label>
+          <input id="photoInput" type="file" accept="image/*" hidden />
+          <span class="photo-hint">图片只存在本机，不会上传</span>
+        </div>
+        <div class="photo-preview" id="photoPreview" hidden></div>
       </div>
 
       <button class="primary" id="saveBtn" disabled>记下这一刻</button>

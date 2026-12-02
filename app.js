@@ -57,6 +57,7 @@
     mood: null,
     intensity: 3,
     tags: new Set(),
+    photo: null,
     view: 'record'
   };
 
@@ -81,7 +82,15 @@
     if (!Array.isArray(state.entries)) state.entries = [];
     if (!Array.isArray(state.notes)) state.notes = [];
   }
-  function persist() { try { localStorage.setItem(KEY, JSON.stringify(state.entries)); } catch (e) {} }
+  function persist() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state.entries));
+      return true;
+    } catch (e) {
+      toast('本地存储满了，建议导出后清理旧记录');
+      return false;
+    }
+  }
   function persistNotes() { try { localStorage.setItem(NKEY, JSON.stringify(state.notes)); } catch (e) {} }
 
   let toastTimer = null;
@@ -193,6 +202,10 @@
     state.tags = new Set();
     $('#noteInput').value = '';
     $('#noteCount').textContent = '0';
+    state.photo = null;
+    $('#photoInput').value = '';
+    $('#photoPreview').hidden = true;
+    $('#photoPreview').innerHTML = '';
     $$('#moodGrid .mood').forEach(function (b) { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); });
     $$('#tagChips .chip').forEach(function (c) { c.classList.remove('on'); c.setAttribute('aria-pressed', 'false'); });
     buildIntensity();
@@ -210,7 +223,8 @@
       mood: state.mood,
       intensity: state.intensity,
       tags: Array.from(state.tags),
-      note: $('#noteInput').value.trim()
+      note: $('#noteInput').value.trim(),
+      photo: state.photo
     };
     state.entries.push(entry);
     persist();
@@ -237,6 +251,7 @@
       '</div></div>' +
       (e.note ? '<p class="tc-note">「' + escapeHtml(e.note) + '」</p>' : '') +
       (e.tags.length ? '<div class="tc-tags">' + e.tags.map(t => '<span class="tc-tag">' + t + '</span>').join('') + '</div>' : '') +
+      (e.photo ? '<img class="tc-photo" src="' + e.photo + '" alt="这一天的照片" />' : '') +
       '<div class="tc-actions">' +
       '<button class="ghost small" data-jump="care">去做点什么</button>' +
       '<button class="ghost small" data-jump="again">再记一条</button>' +
@@ -710,8 +725,60 @@
     renderMe();
   }
 
+  /* ---------- 图片：压缩后存本地 ---------- */
+  function compressImage(file, maxSide, quality) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onerror = reject;
+      reader.onload = function () {
+        const img = new Image();
+        img.onerror = reject;
+        img.onload = function () {
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderPhotoPreview() {
+    const wrap = $('#photoPreview');
+    if (!state.photo) {
+      wrap.hidden = true;
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.hidden = false;
+    wrap.innerHTML =
+      '<div class="photo-item"><img src="' + state.photo + '" alt="预览" />' +
+      '<button type="button" class="photo-del" aria-label="删除照片">×</button></div>';
+    wrap.querySelector('.photo-del').addEventListener('click', function () {
+      state.photo = null;
+      $('#photoInput').value = '';
+      renderPhotoPreview();
+    });
+  }
+
   function bind() {
     $('#saveBtn').addEventListener('click', saveEntry);
+    $('#photoInput').addEventListener('change', async function () {
+      const file = this.files && this.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { toast('请选择图片文件'); return; }
+      try {
+        state.photo = await compressImage(file, 720, 0.62);
+        renderPhotoPreview();
+      } catch (e) {
+        toast('图片读取失败，换一张试试');
+      }
+    });
     $('#noteInput').addEventListener('input', function () { $('#noteCount').textContent = this.value.length; });
     $$('.tab').forEach(function (t) { t.addEventListener('click', function () { switchView(t.dataset.view); }); });
 
