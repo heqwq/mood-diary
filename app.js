@@ -51,7 +51,7 @@
   const KEY = 'xinyu.entries.v1';
   const NKEY = 'xinyu.notes.v1';
 
-  const MAX_PHOTOS = 4;
+  const MAX_PHOTOS = 12;
   const EXPORT_KEY = 'xinyu.lastExport.v1';
 
   const state = {
@@ -894,17 +894,18 @@
       photos: photos
     };
     var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var fileName = 'xinyu-' + dayKey(Date.now()) + '.json';
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = 'xinyu-' + dayKey(Date.now()) + '.json';
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     try { localStorage.setItem(EXPORT_KEY, String(Date.now())); } catch (e) {}
     renderExportReminder();
-    toast(photoWarn ? '已导出，但照片读取失败，本次不含照片' : '已导出');
+    toast(photoWarn ? '已导出，但照片读取失败，本次不含照片' : '已导出：' + fileName);
   }
 
   function readFileText(file) {
@@ -1092,11 +1093,15 @@
   }
 
   async function compressWithFallback(file) {
+    // 张数越多，压得越狠：前 4 张保留 2K，后面逐步降，避免一条记录把存储吃光
+    const index = state.photos.length;
+    const side = index < 4 ? 2560 : index < 8 ? 1920 : 1600;
+    const quality = index < 4 ? 0.82 : index < 8 ? 0.75 : 0.68;
     try {
-      return await compressImage(file, 2560, 0.82);
+      return await compressImage(file, side, quality);
     } catch (e) {
-      // 大图解码失败或内存吃紧时，退回 1920 再试一次
-      return await compressImage(file, 1920, 0.8);
+      // 大图解码失败或内存吃紧时，退回 1600 再试一次
+      return await compressImage(file, 1600, 0.7);
     }
   }
 
@@ -1105,7 +1110,7 @@
     $('#photoInput').disabled = full || state.compressing;
     $('#photoHint').textContent = state.compressing ? '正在压缩照片…'
       : full ? '已达 ' + MAX_PHOTOS + ' 张上限'
-      : state.photos.length ? '已选 ' + state.photos.length + '/' + MAX_PHOTOS + ' 张，只存本机'
+      : state.photos.length ? '已选 ' + state.photos.length + '/' + MAX_PHOTOS + ' 张' + (state.photos.length > 6 ? '（建议 6 张以内，导出文件会很大）' : '，只存本机')
       : '最多 ' + MAX_PHOTOS + ' 张，自动压缩，只存本机';
     $('#saveBtn').disabled = !state.mood || state.compressing;
   }
@@ -1221,6 +1226,16 @@
   }
 
   /* ---------- 微信浏览器提示 ---------- */
+  /* ---------- 导入/导出位置提示 ---------- */
+  function setupImportHint() {
+    const ua = navigator.userAgent;
+    let where = '浏览器默认下载文件夹';
+    if (/iPhone|iPad|iPod/i.test(ua)) where = '「文件」App → 浏览 → 下载项';
+    else if (/Android/i.test(ua)) where = '「文件管理」→ 下载';
+    $('#importHint').textContent =
+      '导出后文件名是 xinyu-日期.json，位置：' + where + '；导入时到同一个地方找这个文件。';
+  }
+
   function setupWxNote() {
     if (!/MicroMessenger/i.test(navigator.userAgent)) return;
     let dismissed = false;
@@ -1313,6 +1328,7 @@
     buildTags();
     bind();
     setupWxNote();
+    setupImportHint();
     renderAll();
     $('#orbText').textContent = '准备';
     openPhotoDB().catch(function () {});
