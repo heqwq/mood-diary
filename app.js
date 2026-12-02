@@ -902,7 +902,7 @@
     var last = 0;
     try { last = Number(localStorage.getItem(EXPORT_KEY)) || 0; } catch (e) {}
     if (!last) {
-      el.textContent = '还没有导出过备份。换设备或清理浏览器前，记得先「导出 JSON」。';
+      el.textContent = '还没有导出过备份。换设备或清理浏览器前，记得先「导出备份」。';
       el.hidden = false;
       return;
     }
@@ -975,11 +975,11 @@
     try {
       data = JSON.parse(await readFileText(file));
     } catch (e) {
-      toast('文件读不了，请选择心屿导出的 JSON 文件');
+      toast('文件读不了，请选择心屿导出的备份文件');
       return;
     }
     if (!data || data.app !== 'xinyu' || !Array.isArray(data.entries)) {
-      toast('文件格式不对，请选择心屿导出的 JSON');
+      toast('文件格式不对，请选择心屿导出的备份文件');
       return;
     }
     const safeId = function (v) { return typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v); };
