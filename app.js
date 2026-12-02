@@ -858,6 +858,42 @@
       $('#meFirst').textContent = '—';
     }
     renderExportReminder();
+    renderStorage();
+  }
+
+  function formatBytes(n) {
+    if (!isFinite(n) || n <= 0) return '—';
+    var mb = n / 1048576;
+    return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+  }
+
+  function renderStorage() {
+    var el = $('#meStorage');
+    var row = $('#persistRow');
+    if (!el) return;
+    if (!navigator.storage || !navigator.storage.estimate) {
+      el.textContent = '当前浏览器不支持显示';
+      return;
+    }
+    navigator.storage.estimate().then(function (est) {
+      el.textContent = '已用 ' + formatBytes(est.usage) + ' / 可用 ' + formatBytes(est.quota);
+    }).catch(function () { el.textContent = '读取失败'; });
+
+    if (navigator.storage.persisted && row) {
+      navigator.storage.persisted().then(function (ok) {
+        row.hidden = !!ok;
+        var btn = $('#persistBtn');
+        if (btn && !btn.dataset.bound) {
+          btn.dataset.bound = '1';
+          btn.addEventListener('click', function () {
+            navigator.storage.persist().then(function (granted) {
+              toast(granted ? '已申请，浏览器会尽量保留数据' : '浏览器没同意，记得定期导出备份');
+              renderStorage();
+            }).catch(function () { toast('申请失败，记得定期导出备份'); });
+          });
+        }
+      }).catch(function () {});
+    }
   }
 
   function renderExportReminder() {
