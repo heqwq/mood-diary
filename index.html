@@ -43,6 +43,11 @@
         <p class="lead">不用想太多，选一个最接近的就好。</p>
       </div>
 
+      <div class="wx-note" id="wxNote" hidden>
+        <p>你正在微信内置浏览器里打开，这里的记录和系统浏览器不互通，换浏览器会像「数据丢了」。建议用系统浏览器打开，或定期在「我的」里导出 JSON 备份。</p>
+        <button type="button" id="wxNoteClose" aria-label="关闭提示">×</button>
+      </div>
+
       <div class="moods" id="moodGrid" role="group" aria-label="选择此刻的情绪"></div>
 
       <div class="fade-block" id="intensityBlock" hidden>
@@ -62,10 +67,11 @@
         <div class="photo-row">
           <label class="photo-add" for="photoInput">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.4"/></svg>
-            加一张照片
+            加照片
           </label>
-          <input id="photoInput" type="file" accept="image/*" hidden />
-          <span class="photo-hint">压缩到 1080P，只存本机</span>
+          <input id="photoInput" type="file" accept="image/*" multiple hidden />
+          <input id="editPhotoInput" type="file" accept="image/*" hidden />
+          <span class="photo-hint" id="photoHint">最多 4 张，自动压缩，只存本机</span>
         </div>
         <div class="photo-preview" id="photoPreview" hidden></div>
       </div>
@@ -114,6 +120,11 @@
           <span class="hint">括号里是它出现时的平均心情</span>
         </div>
         <div id="triggerWrap"></div>
+      </div>
+
+      <div class="card" id="photoCard" hidden>
+        <div class="card-head"><h3>这些天的照片</h3><span class="hint">近 14 天 · 点按放大</span></div>
+        <div id="photoDaysWrap"></div>
       </div>
 
       <div class="empty" id="trendEmpty" hidden>
@@ -223,18 +234,22 @@
         <div class="card-head"><h3>数据概览</h3></div>
         <div class="kv"><span>总记录</span><b id="meTotal">0 条</b></div>
         <div class="kv"><span>记录天数</span><b id="meDays">0 天</b></div>
+        <div class="kv"><span>照片</span><b id="mePhotos">0 张</b></div>
         <div class="kv"><span>最早一条</span><b id="meFirst">—</b></div>
         <div class="kv"><span>存储方式</span><b>本机浏览器</b></div>
         <div class="btn-row">
           <button class="ghost" id="exportBtn">导出 JSON</button>
+          <button class="ghost" id="importBtn">导入 JSON</button>
           <button class="ghost danger" id="clearBtn">清空全部数据</button>
         </div>
+        <input id="importInput" type="file" accept=".json,application/json" hidden />
+        <p class="about muted" id="exportReminder" hidden></p>
       </div>
 
       <div class="card">
         <div class="card-head"><h3>关于心屿</h3></div>
         <p class="about">心屿是一个情绪记录与自我关怀的小工具。它不诊断、不评判，只帮你看清情绪的来路，并在需要的时候递上一个能立刻做的动作。</p>
-        <p class="about muted">原型版本 · 数据保存在浏览器 localStorage · 清除浏览器数据会一并丢失，重要记录建议定期导出。</p>
+        <p class="about muted">数据只存在本机浏览器：文字在 localStorage，照片在 IndexedDB。微信内置浏览器与系统浏览器的数据不互通；清除浏览器数据会一并丢失，重要记录建议定期导出，换设备时用「导入 JSON」恢复。</p>
         <p class="about muted">示例数据仅用于演示图表效果，可在清空数据后消失。</p>
       </div>
 
@@ -274,6 +289,15 @@
     <p class="practice-sub" id="practiceSub">跟着圆圈的节奏呼吸</p>
     <div class="practice-meta"><span id="cycleCount">第 0 轮</span></div>
     <button class="primary" id="practiceBtn">开始</button>
+  </div>
+</div>
+
+<!-- 照片放大 -->
+<div class="overlay photo-viewer" id="photoViewer" hidden>
+  <button class="close" id="pvClose" aria-label="关闭">×</button>
+  <img id="pvImg" alt="放大的照片" />
+  <div class="pv-bar">
+    <button class="ghost small danger" id="pvDelete">删除这张照片</button>
   </div>
 </div>
 

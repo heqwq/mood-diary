@@ -51,13 +51,20 @@
   const KEY = 'xinyu.entries.v1';
   const NKEY = 'xinyu.notes.v1';
 
+  const MAX_PHOTOS = 4;
+  const EXPORT_KEY = 'xinyu.lastExport.v1';
+
   const state = {
     entries: [],
     notes: [],
     mood: null,
     intensity: 3,
     tags: new Set(),
-    photo: null,
+    photos: [],
+    compressing: false,
+    editTarget: null,
+    photoDBOk: true,
+    viewer: null,
     view: 'record'
   };
 
@@ -100,15 +107,54 @@
   function openPhotoDB() {
     if (photoDBPromise) return photoDBPromise;
     photoDBPromise = new Promise(function (resolve, reject) {
-      const req = indexedDB.open(PHOTO_DB, 1);
+      if (!window.indexedDB) { reject(new Error('indexedDB unavailable')); return; }
+      let req;
+      try { req = indexedDB.open(PHOTO_DB, 1); } catch (e) { reject(e); return; }
       req.onupgradeneeded = function () {
         const db = req.result;
         if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
       };
       req.onsuccess = function () { resolve(req.result); };
       req.onerror = function () { reject(req.error); };
+      req.onblocked = function () { reject(new Error('indexedDB blocked')); };
+    });
+    photoDBPromise.catch(function () {
+      state.photoDBOk = false;
+      toast('当前浏览器不支持存图，照片功能已停用，文字记录不受影响');
     });
     return photoDBPromise;
+  }
+
+  function photoIds(e) {
+    if (e && Array.isArray(e.photoIds)) return e.photoIds.filter(Boolean);
+    if (e && e.hasPhoto && !e.photo) return [e.id];
+    return [];
+  }
+
+  function isSafePhotoData(s) {
+    return typeof s === 'string' && s.indexOf('data:image/') === 0 && !/["'<>\s]/.test(s);
+  }
+
+  function entryPhotoCount(e) { return photoIds(e).length + (e && e.photo ? 1 : 0); }
+
+  function deletePhoto(id) {
+    return photoStore('readwrite').then(function (store) {
+      return new Promise(function (resolve, reject) {
+        const req = store.delete(id);
+        req.onsuccess = function () { resolve(true); };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+
+  function putPhotos(items) {
+    return photoStore('readwrite').then(function (store) {
+      return new Promise(function (resolve, reject) {
+        items.forEach(function (it) { store.put({ id: it.id, data: it.data, ts: it.ts || Date.now() }); });
+        store.transaction.oncomplete = function () { resolve(true); };
+        store.transaction.onerror = function () { reject(store.transaction.error); };
+      });
+    });
   }
 
   function photoStore(mode) {
@@ -266,10 +312,12 @@
     state.tags = new Set();
     $('#noteInput').value = '';
     $('#noteCount').textContent = '0';
-    state.photo = null;
+    state.photos = [];
+    state.compressing = false;
     $('#photoInput').value = '';
     $('#photoPreview').hidden = true;
     $('#photoPreview').innerHTML = '';
+    updatePhotoControls();
     $$('#moodGrid .mood').forEach(function (b) { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); });
     $$('#tagChips .chip').forEach(function (c) { c.classList.remove('on'); c.setAttribute('aria-pressed', 'false'); });
     buildIntensity();
@@ -280,7 +328,7 @@
   }
 
   async function saveEntry() {
-    if (!state.mood) return;
+    if (!state.mood || state.compressing) return;
     const entry = {
       id: uid(),
       ts: Date.now(),
@@ -288,16 +336,22 @@
       intensity: state.intensity,
       tags: Array.from(state.tags),
       note: $('#noteInput').value.trim(),
-      hasPhoto: !!state.photo
+      photoIds: []
     };
-    if (state.photo) {
-      try {
-        await savePhoto(entry.id, state.photo);
-      } catch (e) {
-        entry.hasPhoto = false;
-        toast('照片保存失败，已只保存文字');
+    if (state.photos.length) {
+      if (!state.photoDBOk) {
+        toast('当前浏览器不支持存图，已只保存文字');
+      } else {
+        const items = state.photos.map(function (src) { return { id: uid(), data: src }; });
+        try {
+          await putPhotos(items);
+          entry.photoIds = items.map(function (it) { return it.id; });
+        } catch (e) {
+          toast('照片保存失败，已只保存文字');
+        }
       }
     }
+    entry.hasPhoto = entry.photoIds.length > 0;
     state.entries.push(entry);
     persist();
     renderStreak();
@@ -306,6 +360,7 @@
     toast('已记下，谢谢你愿意看见自己');
     renderTrend();
     renderCareRec();
+    renderMe();
   }
 
   function renderTodayCard() {
@@ -316,32 +371,62 @@
     const e = list[0];
     const m = moodById(e.mood);
     card.hidden = false;
+    const ids = photoIds(e);
     card.innerHTML =
       '<div class="tc-head"><span class="tc-em">' + m.emoji + '</span><div>' +
       '<div class="tc-title">今天已记录 ' + list.length + ' 次</div>' +
       '<div class="tc-mood">' + m.label + ' · ' + INTENSITY_LABEL[e.intensity] + '</div>' +
       '</div></div>' +
       (e.note ? '<p class="tc-note">「' + escapeHtml(e.note) + '」</p>' : '') +
-      (e.tags.length ? '<div class="tc-tags">' + e.tags.map(t => '<span class="tc-tag">' + t + '</span>').join('') + '</div>' : '') +
-      (e.hasPhoto ? '<img class="tc-photo" data-photo="' + e.id + '" alt="这一天的照片" />' : '') +
-      (e.photo ? '<img class="tc-photo" src="' + e.photo + '" alt="这一天的照片" />' : '') +
+      (e.tags.length ? '<div class="tc-tags">' + e.tags.map(t => '<span class="tc-tag">' + escapeHtml(t) + '</span>').join('') + '</div>' : '') +
+      ((ids.length || e.photo) ? '<div class="tc-photos">' +
+        ids.map(pid => '<img class="tc-photo" data-photo="' + pid + '" alt="这一天的照片" />').join('') +
+        (e.photo ? '<img class="tc-photo" data-legacy="1" src="' + e.photo + '" alt="这一天的照片" />' : '') +
+        '</div>' : '') +
       '<div class="tc-actions">' +
       '<button class="ghost small" data-jump="care">去做点什么</button>' +
       '<button class="ghost small" data-jump="again">再记一条</button>' +
+      (entryPhotoCount(e) < MAX_PHOTOS ? '<button class="ghost small" data-jump="addphoto">补照片</button>' : '') +
+      '<button class="ghost small danger" data-jump="del">删除这条</button>' +
       '</div>';
-    const photoImg = card.querySelector('img[data-photo]');
-    if (photoImg) {
-      getPhoto(photoImg.dataset.photo).then(function (src) {
-        if (src) photoImg.src = src;
-      }).catch(function () {});
+    $$('img[data-photo]', card).forEach(function (img) {
+      getPhoto(img.dataset.photo).then(function (src) {
+        if (src) {
+          img.src = src;
+          img.addEventListener('click', function () {
+            openViewer({ kind: 'saved', entryId: e.id, photoId: img.dataset.photo, src: src });
+          });
+        } else { img.remove(); }
+      }).catch(function () { img.remove(); });
+    });
+    const legacyImg = card.querySelector('img[data-legacy]');
+    if (legacyImg) {
+      legacyImg.addEventListener('click', function () {
+        openViewer({ kind: 'legacy', entryId: e.id, src: legacyImg.src });
+      });
     }
 
     $$('[data-jump]', card).forEach(function (b) {
       b.addEventListener('click', function () {
-        if (b.dataset.jump === 'care') switchView('care');
+        const a = b.dataset.jump;
+        if (a === 'care') switchView('care');
+        else if (a === 'addphoto') { state.editTarget = e.id; $('#editPhotoInput').click(); }
+        else if (a === 'del') deleteEntry(e.id);
         else { resetForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
       });
     });
+  }
+
+  async function deleteEntry(id) {
+    if (!confirm('删除这条记录吗？连同它的照片一起删除，不可恢复。')) return;
+    const entry = state.entries.filter(function (e) { return e.id === id; })[0];
+    state.entries = state.entries.filter(function (e) { return e.id !== id; });
+    persist();
+    if (entry) {
+      for (const pid of photoIds(entry)) { try { await deletePhoto(pid); } catch (err) {} }
+    }
+    renderAll();
+    toast('已删除这条记录');
   }
 
   function escapeHtml(s) {
@@ -368,8 +453,8 @@
   function renderTrend() {
     const has = state.entries.length > 0;
     $('#trendEmpty').hidden = has;
-    ['#chartCard', '#distCard', '#triggerCard'].forEach(function (sel) { $(sel).hidden = !has; });
-    if (!has) return;
+    ['#chartCard', '#distCard', '#triggerCard', '#photoCard'].forEach(function (sel) { $(sel).hidden = !has; });
+    if (!has) { $('#photoDaysWrap').innerHTML = ''; return; }
 
     const avg = state.entries.reduce((s, e) => s + moodById(e.mood).score, 0) / state.entries.length;
     const days = {};
@@ -385,6 +470,7 @@
     renderChart();
     renderDist(counts);
     renderTriggers();
+    renderTrendPhotos();
   }
 
   function renderChart() {
@@ -465,10 +551,49 @@
     $('#triggerWrap').innerHTML = list.map(function (it) {
       const color = it.avg >= 4 ? '#45C1AB' : it.avg >= 3 ? '#FFAE4D' : it.avg >= 2 ? '#FF8F6B' : '#9C8FD8';
       return '<div class="trig">' +
-        '<div class="trig-top"><span>' + it.tag + '</span><span>' + it.n + ' 次 · 平均心情 ' + it.avg.toFixed(1) + '</span></div>' +
+        '<div class="trig-top"><span>' + escapeHtml(it.tag) + '</span><span>' + it.n + ' 次 · 平均心情 ' + it.avg.toFixed(1) + '</span></div>' +
         '<div class="trig-track"><div class="trig-fill" style="width:' + (it.n / max * 100) + '%;background:' + color + '"></div></div>' +
         '</div>';
     }).join('');
+  }
+
+  function renderTrendPhotos() {
+    const wrap = $('#photoDaysWrap');
+    const days = last14().slice().reverse();
+    let html = '';
+    const jobs = [];
+    days.forEach(function (d) {
+      const items = state.entries.filter(e => dayKey(e.ts) === d.key && entryPhotoCount(e) > 0).sort((a, b) => b.ts - a.ts);
+      if (!items.length) return;
+      html += '<div class="pd-day"><div class="pd-label">' + fmtMD(d.ts) + '</div><div class="pd-thumbs">';
+      items.forEach(function (e) {
+        photoIds(e).forEach(function (pid) {
+          html += '<img class="pd-thumb" data-photo="' + pid + '" data-entry="' + e.id + '" alt="' + fmtMD(d.ts) + ' 的照片" />';
+          jobs.push({ pid: pid, entryId: e.id });
+        });
+        if (e.photo) html += '<img class="pd-thumb" data-legacy="' + e.id + '" src="' + e.photo + '" alt="' + fmtMD(d.ts) + ' 的照片" />';
+      });
+      html += '</div></div>';
+    });
+    if (!html) { $('#photoCard').hidden = true; wrap.innerHTML = ''; return; }
+    $('#photoCard').hidden = false;
+    wrap.innerHTML = html;
+    jobs.forEach(function (job) {
+      const img = wrap.querySelector('img[data-photo="' + job.pid + '"]');
+      if (!img) return;
+      getPhoto(job.pid).then(function (src) {
+        if (!src) { img.remove(); return; }
+        img.src = src;
+        img.addEventListener('click', function () {
+          openViewer({ kind: 'saved', entryId: job.entryId, photoId: job.pid, src: src });
+        });
+      }).catch(function () { img.remove(); });
+    });
+    $$('img[data-legacy]', wrap).forEach(function (img) {
+      img.addEventListener('click', function () {
+        openViewer({ kind: 'legacy', entryId: img.dataset.legacy, src: img.src });
+      });
+    });
   }
 
   /* ---------- 关怀页 ---------- */
@@ -719,23 +844,47 @@
   function renderMe() {
     var total = state.entries.length;
     var days = {};
-    state.entries.forEach(function (e) { days[dayKey(e.ts)] = true; });
+    var photoCount = 0;
+    state.entries.forEach(function (e) { days[dayKey(e.ts)] = true; photoCount += entryPhotoCount(e); });
     $('#meTotal').textContent = total + ' 条';
     $('#meDays').textContent = Object.keys(days).length + ' 天';
+    $('#mePhotos').textContent = photoCount + ' 张';
     if (total) {
       var first = state.entries.slice().sort(function (a, b) { return a.ts - b.ts; })[0];
       $('#meFirst').textContent = fmtFull(first.ts);
     } else {
       $('#meFirst').textContent = '—';
     }
+    renderExportReminder();
+  }
+
+  function renderExportReminder() {
+    var el = $('#exportReminder');
+    if (!state.entries.length) { el.hidden = true; return; }
+    var last = 0;
+    try { last = Number(localStorage.getItem(EXPORT_KEY)) || 0; } catch (e) {}
+    if (!last) {
+      el.textContent = '还没有导出过备份。换设备或清理浏览器前，记得先「导出 JSON」。';
+      el.hidden = false;
+      return;
+    }
+    var days = Math.floor((Date.now() - last) / 86400000);
+    if (days >= 30) {
+      el.textContent = '已经 ' + days + ' 天没有导出备份了。浏览器存储可能被系统清理（尤其 iOS Safari），建议现在导出一份。';
+      el.hidden = false;
+    } else {
+      el.hidden = true;
+    }
   }
 
   async function exportData() {
     let photos = [];
+    let photoWarn = false;
     try {
       photos = await getAllPhotos();
     } catch (e) {
       photos = [];
+      photoWarn = state.entries.some(function (e) { return entryPhotoCount(e) > 0; });
     }
     var payload = {
       app: 'xinyu',
@@ -753,7 +902,97 @@
     a.click();
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    toast('已导出');
+    try { localStorage.setItem(EXPORT_KEY, String(Date.now())); } catch (e) {}
+    renderExportReminder();
+    toast(photoWarn ? '已导出，但照片读取失败，本次不含照片' : '已导出');
+  }
+
+  function readFileText(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('read failed')); };
+      reader.onload = function () { resolve(reader.result); };
+      reader.readAsText(file);
+    });
+  }
+
+  async function importData(file) {
+    let data;
+    try {
+      data = JSON.parse(await readFileText(file));
+    } catch (e) {
+      toast('文件读不了，请选择心屿导出的 JSON 文件');
+      return;
+    }
+    if (!data || data.app !== 'xinyu' || !Array.isArray(data.entries)) {
+      toast('文件格式不对，请选择心屿导出的 JSON');
+      return;
+    }
+    const safeId = function (v) { return typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v); };
+    const known = {};
+    state.entries.forEach(function (e) { known[e.id] = true; });
+    let added = 0, skipped = 0;
+    data.entries.forEach(function (raw) {
+      if (!raw || typeof raw !== 'object') return;
+      const id = safeId(raw.id) ? raw.id : uid();
+      if (known[id]) { skipped++; return; }
+      const ts = Number(raw.ts);
+      if (!isFinite(ts) || ts <= 0 || !MOODS.some(function (m) { return m.id === raw.mood; })) return;
+      const entry = {
+        id: id,
+        ts: ts,
+        mood: raw.mood,
+        intensity: Math.min(5, Math.max(1, Math.round(Number(raw.intensity) || 3))),
+        tags: Array.isArray(raw.tags) ? raw.tags.filter(function (t) { return typeof t === 'string'; }).slice(0, 10) : [],
+        note: typeof raw.note === 'string' ? raw.note.slice(0, 200) : '',
+        photoIds: Array.isArray(raw.photoIds) ? raw.photoIds.filter(safeId).slice(0, MAX_PHOTOS) : []
+      };
+      if (isSafePhotoData(raw.photo)) entry.photo = raw.photo;
+      entry.hasPhoto = entry.photoIds.length > 0 || !!entry.photo;
+      state.entries.push(entry);
+      known[id] = true;
+      added++;
+    });
+    state.entries.sort(function (a, b) { return a.ts - b.ts; });
+    if (Array.isArray(data.notes)) {
+      const noteKnown = {};
+      state.notes.forEach(function (n) { noteKnown[n.id] = true; });
+      data.notes.forEach(function (n) {
+        if (!n || typeof n.text !== 'string' || !n.text.trim()) return;
+        const id = safeId(n.id) ? n.id : uid();
+        if (noteKnown[id]) return;
+        state.notes.push({ id: id, ts: Number(n.ts) || Date.now(), text: n.text.slice(0, 60) });
+        noteKnown[id] = true;
+      });
+    }
+    let photoAdded = 0, photoFail = 0;
+    const filePhotos = {};
+    if (Array.isArray(data.photos)) {
+      data.photos.forEach(function (p) {
+        if (p && safeId(p.id) && isSafePhotoData(p.data)) filePhotos[p.id] = p;
+      });
+    }
+    const wanted = {};
+    state.entries.forEach(function (e) { photoIds(e).forEach(function (pid) { if (filePhotos[pid]) wanted[pid] = true; }); });
+    const items = Object.keys(wanted).map(function (pid) { return { id: pid, data: filePhotos[pid].data, ts: filePhotos[pid].ts }; });
+    if (items.length) {
+      if (!state.photoDBOk) {
+        photoFail = items.length;
+      } else {
+        for (let i = 0; i < items.length; i += 20) {
+          try { await putPhotos(items.slice(i, i + 20)); photoAdded += Math.min(20, items.length - i); }
+          catch (e) { photoFail += Math.min(20, items.length - i); }
+        }
+      }
+    }
+    persist();
+    persistNotes();
+    renderAll();
+    let msg = '导入完成：新增 ' + added + ' 条记录';
+    if (skipped) msg += '，跳过 ' + skipped + ' 条已有记录';
+    if (photoAdded) msg += '，恢复 ' + photoAdded + ' 张照片';
+    if (photoFail) msg += '（' + photoFail + ' 张照片写入失败）';
+    toast(msg);
   }
 
   async function clearAll() {
@@ -822,18 +1061,29 @@
   function compressImage(file, maxSide, quality) {
     return new Promise(function (resolve, reject) {
       const reader = new FileReader();
-      reader.onerror = reject;
+      reader.onerror = function () { reject(new Error('read failed')); };
       reader.onload = function () {
         const img = new Image();
-        img.onerror = reject;
+        img.onerror = function () { reject(new Error('decode failed')); };
         img.onload = function () {
-          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', quality));
+          try {
+            let src = img, w = img.width, h = img.height;
+            if (!w || !h) { reject(new Error('bad image')); return; }
+            // 超大图先分阶降采样，避免一次性大缩放卡顿
+            while (Math.max(w, h) > maxSide * 2) {
+              const c = document.createElement('canvas');
+              c.width = Math.max(1, Math.round(w / 2));
+              c.height = Math.max(1, Math.round(h / 2));
+              c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+              src = c; w = c.width; h = c.height;
+            }
+            const scale = Math.min(1, maxSide / Math.max(w, h));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(w * scale));
+            canvas.height = Math.max(1, Math.round(h * scale));
+            canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          } catch (e) { reject(e); }
         };
         img.src = reader.result;
       };
@@ -841,36 +1091,162 @@
     });
   }
 
+  async function compressWithFallback(file) {
+    try {
+      return await compressImage(file, 2560, 0.82);
+    } catch (e) {
+      // 大图解码失败或内存吃紧时，退回 1920 再试一次
+      return await compressImage(file, 1920, 0.8);
+    }
+  }
+
+  function updatePhotoControls() {
+    const full = state.photos.length >= MAX_PHOTOS;
+    $('#photoInput').disabled = full || state.compressing;
+    $('#photoHint').textContent = state.compressing ? '正在压缩照片…'
+      : full ? '已达 ' + MAX_PHOTOS + ' 张上限'
+      : state.photos.length ? '已选 ' + state.photos.length + '/' + MAX_PHOTOS + ' 张，只存本机'
+      : '最多 ' + MAX_PHOTOS + ' 张，自动压缩，只存本机';
+    $('#saveBtn').disabled = !state.mood || state.compressing;
+  }
+
   function renderPhotoPreview() {
     const wrap = $('#photoPreview');
-    if (!state.photo) {
-      wrap.hidden = true;
-      wrap.innerHTML = '';
-      return;
-    }
+    if (!state.photos.length) { wrap.hidden = true; wrap.innerHTML = ''; return; }
     wrap.hidden = false;
-    wrap.innerHTML =
-      '<div class="photo-item"><img src="' + state.photo + '" alt="预览" />' +
-      '<button type="button" class="photo-del" aria-label="删除照片">×</button></div>';
-    wrap.querySelector('.photo-del').addEventListener('click', function () {
-      state.photo = null;
+    wrap.innerHTML = state.photos.map(function (src, i) {
+      return '<div class="photo-item"><img src="' + src + '" alt="预览照片 ' + (i + 1) + '" />' +
+        '<button type="button" class="photo-del" data-i="' + i + '" aria-label="删除这张照片">×</button></div>';
+    }).join('');
+    $$('.photo-del', wrap).forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.photos.splice(Number(b.dataset.i), 1);
+        $('#photoInput').value = '';
+        renderPhotoPreview();
+        updatePhotoControls();
+      });
+    });
+    $$('img', wrap).forEach(function (img) {
+      img.addEventListener('click', function () {
+        openViewer({ kind: 'draft', src: img.src });
+      });
+    });
+  }
+
+  async function handlePhotoFiles(files) {
+    if (!state.photoDBOk) { toast('当前浏览器不支持存图，文字记录不受影响'); return; }
+    const room = MAX_PHOTOS - state.photos.length;
+    if (room <= 0) { toast('最多 ' + MAX_PHOTOS + ' 张照片'); return; }
+    const list = Array.prototype.slice.call(files).filter(function (f) { return /^image\//.test(f.type); }).slice(0, room);
+    if (!list.length) { toast('请选择图片文件'); return; }
+    if (files.length > room) toast('最多 ' + MAX_PHOTOS + ' 张，超出的已忽略');
+    state.compressing = true;
+    updatePhotoControls();
+    let fail = 0;
+    for (const file of list) {
+      try {
+        state.photos.push(await compressWithFallback(file));
+      } catch (e) { fail++; }
+    }
+    state.compressing = false;
+    $('#photoInput').value = '';
+    renderPhotoPreview();
+    updatePhotoControls();
+    if (fail) toast(fail + ' 张图片处理失败，换一张试试');
+  }
+
+  async function addPhotoToEntry(entryId, file) {
+    const entry = state.entries.filter(function (e) { return e.id === entryId; })[0];
+    if (!entry) return;
+    if (!state.photoDBOk) { toast('当前浏览器不支持存图'); return; }
+    if (entryPhotoCount(entry) >= MAX_PHOTOS) { toast('这条记录已有 ' + MAX_PHOTOS + ' 张照片'); return; }
+    toast('正在压缩照片…');
+    let src;
+    try { src = await compressWithFallback(file); } catch (e) { toast('图片处理失败，换一张试试'); return; }
+    const pid = uid();
+    try { await savePhoto(pid, src); } catch (e) { toast('照片保存失败，存储空间可能不足'); return; }
+    if (!Array.isArray(entry.photoIds)) entry.photoIds = photoIds(entry);
+    entry.photoIds.push(pid);
+    entry.hasPhoto = true;
+    persist();
+    renderTodayCard();
+    renderTrend();
+    renderMe();
+    toast('照片已补上');
+  }
+
+  /* ---------- 照片放大 ---------- */
+  function openViewer(info) {
+    state.viewer = info;
+    $('#pvImg').src = info.src;
+    $('#photoViewer').hidden = false;
+  }
+
+  function closeViewer() {
+    state.viewer = null;
+    $('#photoViewer').hidden = true;
+    $('#pvImg').removeAttribute('src');
+  }
+
+  async function deleteViewerPhoto() {
+    const v = state.viewer;
+    if (!v) return;
+    if (v.kind === 'draft') {
+      const idx = state.photos.indexOf(v.src);
+      if (idx >= 0) state.photos.splice(idx, 1);
       $('#photoInput').value = '';
       renderPhotoPreview();
+      updatePhotoControls();
+      closeViewer();
+      toast('已移除这张照片');
+      return;
+    }
+    if (!confirm('删除这张照片吗？不可恢复。')) return;
+    const entry = state.entries.filter(function (e) { return e.id === v.entryId; })[0];
+    if (entry) {
+      if (v.kind === 'legacy') {
+        delete entry.photo;
+      } else {
+        entry.photoIds = photoIds(entry).filter(function (p) { return p !== v.photoId; });
+        try { await deletePhoto(v.photoId); } catch (e) {}
+      }
+      entry.hasPhoto = entryPhotoCount(entry) > 0;
+      persist();
+    }
+    closeViewer();
+    renderTodayCard();
+    renderTrend();
+    renderMe();
+    toast('照片已删除');
+  }
+
+  /* ---------- 微信浏览器提示 ---------- */
+  function setupWxNote() {
+    if (!/MicroMessenger/i.test(navigator.userAgent)) return;
+    let dismissed = false;
+    try { dismissed = localStorage.getItem('xinyu.wxNoteDismissed') === '1'; } catch (e) {}
+    if (dismissed) return;
+    $('#wxNote').hidden = false;
+    $('#wxNoteClose').addEventListener('click', function () {
+      $('#wxNote').hidden = true;
+      try { localStorage.setItem('xinyu.wxNoteDismissed', '1'); } catch (e) {}
     });
   }
 
   function bind() {
     $('#saveBtn').addEventListener('click', saveEntry);
-    $('#photoInput').addEventListener('change', async function () {
+    $('#photoInput').addEventListener('change', function () {
+      const files = this.files;
+      if (files && files.length) handlePhotoFiles(files);
+    });
+    $('#editPhotoInput').addEventListener('change', function () {
       const file = this.files && this.files[0];
-      if (!file) return;
+      const target = state.editTarget;
+      state.editTarget = null;
+      this.value = '';
+      if (!file || !target) return;
       if (!/^image\//.test(file.type)) { toast('请选择图片文件'); return; }
-      try {
-        state.photo = await compressImage(file, 1920, 0.82);
-        renderPhotoPreview();
-      } catch (e) {
-        toast('图片读取失败，换一张试试');
-      }
+      addPhotoToEntry(target, file);
     });
     $('#noteInput').addEventListener('input', function () { $('#noteCount').textContent = this.value.length; });
     $$('.tab').forEach(function (t) { t.addEventListener('click', function () { switchView(t.dataset.view); }); });
@@ -915,7 +1291,17 @@
     });
 
     $('#exportBtn').addEventListener('click', exportData);
+    $('#importBtn').addEventListener('click', function () { $('#importInput').click(); });
+    $('#importInput').addEventListener('change', function () {
+      const file = this.files && this.files[0];
+      this.value = '';
+      if (file) importData(file);
+    });
     $('#clearBtn').addEventListener('click', clearAll);
+
+    $('#pvClose').addEventListener('click', closeViewer);
+    $('#pvDelete').addEventListener('click', deleteViewerPhoto);
+    $('#photoViewer').addEventListener('click', function (e) { if (e.target === this) closeViewer(); });
   }
 
   function init() {
@@ -926,8 +1312,10 @@
     buildIntensity();
     buildTags();
     bind();
+    setupWxNote();
     renderAll();
     $('#orbText').textContent = '准备';
+    openPhotoDB().catch(function () {});
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -172,19 +172,20 @@ textarea::placeholder{color:#BDB6CB}
 .photo-add svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6}
 .photo-add:hover{box-shadow:inset 0 0 0 1.4px #E4D8EC}
 .photo-hint{font-size:11px;color:var(--muted)}
-.photo-preview{margin-top:10px}
+.photo-preview{margin-top:10px;display:flex;flex-wrap:wrap;gap:10px}
 .photo-item{position:relative;display:inline-block}
 .photo-item img{
-  width:180px;height:180px;object-fit:cover;border-radius:14px;
+  width:104px;height:104px;object-fit:cover;border-radius:14px;
   box-shadow:var(--shadow-soft);display:block;
 }
 .photo-del{
   position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;
   background:rgba(0,0,0,.55);color:#fff;font-size:15px;line-height:1;
 }
+.tc-photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .tc-photo{
-  width:100%;max-height:220px;object-fit:cover;border-radius:14px;
-  margin-top:10px;display:block;
+  width:96px;height:96px;object-fit:cover;border-radius:12px;
+  display:block;cursor:zoom-in;box-shadow:var(--shadow-soft);
 }
 
 /* 今日卡片 */
@@ -200,7 +201,7 @@ textarea::placeholder{color:#BDB6CB}
 .today-card .tc-note{font-size:13px;color:#5D5674;margin-top:6px}
 .today-card .tc-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .today-card .tc-tag{font-size:11px;color:#8A83A0;background:#fff;border-radius:999px;padding:3px 10px;box-shadow:inset 0 0 0 1px #F3EAF1}
-.today-card .tc-actions{display:flex;gap:10px;margin-top:14px}
+.today-card .tc-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 
 /* 数据卡 / 统计 */
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
@@ -302,7 +303,7 @@ textarea::placeholder{color:#BDB6CB}
 .kv:last-of-type{border-bottom:none}
 .kv span{color:var(--muted)}
 .kv b{font-weight:600}
-.btn-row{display:flex;gap:10px;margin-top:14px}
+.btn-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .btn-row .ghost{flex:1}
 .about{font-size:13px;color:#5D5674;line-height:1.75}
 .about + .about{margin-top:8px}
@@ -382,3 +383,28 @@ textarea::placeholder{color:#BDB6CB}
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.01ms !important;transition-duration:.01ms !important}
 }
+
+/* 导出提醒 */
+#exportReminder{margin-top:12px;color:#C77A4F}
+
+/* 微信浏览器提示 */
+.wx-note{
+  position:relative;margin:0 2px 16px;padding:12px 36px 12px 14px;
+  background:#FFF6EC;border-radius:16px;box-shadow:inset 0 0 0 1px #F5E3D0;
+  font-size:12px;color:#8A6D4F;line-height:1.7;
+}
+.wx-note button{position:absolute;top:6px;right:8px;width:26px;height:26px;border-radius:50%;font-size:16px;color:#C9A98C;line-height:1}
+
+/* 趋势照片墙 */
+.pd-day{margin-bottom:14px}
+.pd-day:last-child{margin-bottom:0}
+.pd-label{font-size:12px;color:var(--muted);margin-bottom:6px}
+.pd-thumbs{display:flex;flex-wrap:wrap;gap:8px}
+.pd-thumb{width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:zoom-in;box-shadow:var(--shadow-soft)}
+
+/* 照片放大 */
+.photo-viewer{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(24,19,36,.9);padding:24px}
+.photo-viewer img{max-width:100%;max-height:72vh;object-fit:contain;border-radius:12px;animation:pop .28s ease}
+.photo-viewer .close{position:absolute;top:14px;right:16px;color:#fff;background:rgba(255,255,255,.16);z-index:2}
+.photo-viewer .pv-bar{display:flex;gap:10px}
+.photo-viewer .ghost{background:rgba(255,255,255,.92)}
