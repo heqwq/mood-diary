@@ -51,7 +51,7 @@
   const KEY = 'xinyu.entries.v1';
   const NKEY = 'xinyu.notes.v1';
 
-  const MAX_PHOTOS = 12;
+  const MAX_PHOTOS = 20;
   const EXPORT_KEY = 'xinyu.lastExport.v1';
   const ONBOARD_KEY = 'xinyu.onboarded.v1';
   const BACKUP_SNOOZE_KEY = 'xinyu.backupSnooze.v1';
@@ -306,6 +306,7 @@
     $('#noteBlock').hidden = false;
     $('#saveBtn').disabled = false;
     $('#intensityHint').textContent = INTENSITY_LABEL[state.intensity];
+    updatePhotoControls();
   }
 
   function resetForm() {
@@ -1136,15 +1137,15 @@
   }
 
   async function compressWithFallback(file) {
-    // 张数越多，压得越狠：前 4 张保留 2K，后面逐步降，避免一条记录把存储吃光
+    // 张数越多，压得越狠：前 4 张保留 2K，后面逐级降，避免一条记录把存储吃光
     const index = state.photos.length;
-    const side = index < 4 ? 2560 : index < 8 ? 1920 : 1600;
-    const quality = index < 4 ? 0.82 : index < 8 ? 0.75 : 0.68;
+    const side = index < 4 ? 2560 : index < 8 ? 1920 : index < 14 ? 1600 : 1440;
+    const quality = index < 4 ? 0.82 : index < 8 ? 0.75 : index < 14 ? 0.68 : 0.62;
     try {
       return await compressImage(file, side, quality);
     } catch (e) {
-      // 大图解码失败或内存吃紧时，退回 1600 再试一次
-      return await compressImage(file, 1600, 0.7);
+      // 大图解码失败或内存吃紧时，退回 1440 再试一次
+      return await compressImage(file, 1440, 0.65);
     }
   }
 
@@ -1153,7 +1154,7 @@
     $('#photoInput').disabled = full || state.compressing;
     $('#photoHint').textContent = state.compressing ? '正在压缩照片…'
       : full ? '已达 ' + MAX_PHOTOS + ' 张上限'
-      : state.photos.length ? '已选 ' + state.photos.length + '/' + MAX_PHOTOS + ' 张' + (state.photos.length > 6 ? '（建议 6 张以内，导出文件会很大）' : '，只存本机')
+      : state.photos.length ? '已选 ' + state.photos.length + '/' + MAX_PHOTOS + ' 张' + (state.photos.length > 10 ? '（建议 10 张以内，导出文件会很大）' : '，只存本机')
       : '最多 ' + MAX_PHOTOS + ' 张，自动压缩，只存本机';
     $('#saveBtn').disabled = !state.mood || state.compressing;
   }
@@ -1439,6 +1440,7 @@
     bindBackupTip();
     renderBackupTip();
     renderAll();
+    updatePhotoControls();
     $('#orbText').textContent = '准备';
     openPhotoDB().catch(function () {});
     if ('serviceWorker' in navigator) {
