@@ -93,6 +93,70 @@
   }
   function persistNotes() { try { localStorage.setItem(NKEY, JSON.stringify(state.notes)); } catch (e) {} }
 
+  /* ---------- 图片库：IndexedDB，容量远大于 localStorage ---------- */
+  const PHOTO_DB = 'xinyu-photos';
+  let photoDBPromise = null;
+
+  function openPhotoDB() {
+    if (photoDBPromise) return photoDBPromise;
+    photoDBPromise = new Promise(function (resolve, reject) {
+      const req = indexedDB.open(PHOTO_DB, 1);
+      req.onupgradeneeded = function () {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+    return photoDBPromise;
+  }
+
+  function photoStore(mode) {
+    return openPhotoDB().then(function (db) {
+      return db.transaction('photos', mode).objectStore('photos');
+    });
+  }
+
+  function savePhoto(id, dataUrl) {
+    return photoStore('readwrite').then(function (store) {
+      return new Promise(function (resolve, reject) {
+        const req = store.put({ id: id, data: dataUrl, ts: Date.now() });
+        req.onsuccess = function () { resolve(true); };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+
+  function getPhoto(id) {
+    return photoStore('readonly').then(function (store) {
+      return new Promise(function (resolve, reject) {
+        const req = store.get(id);
+        req.onsuccess = function () { resolve(req.result ? req.result.data : null); };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+
+  function getAllPhotos() {
+    return photoStore('readonly').then(function (store) {
+      return new Promise(function (resolve, reject) {
+        const req = store.getAll();
+        req.onsuccess = function () { resolve(req.result || []); };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+
+  function clearPhotos() {
+    return photoStore('readwrite').then(function (store) {
+      return new Promise(function (resolve) {
+        const req = store.clear();
+        req.onsuccess = function () { resolve(true); };
+        req.onerror = function () { resolve(false); };
+      });
+    });
+  }
+
   let toastTimer = null;
   function toast(msg) {
     const t = $('#toast');
@@ -215,7 +279,7 @@
     $('#saveBtn').disabled = true;
   }
 
-  function saveEntry() {
+  async function saveEntry() {
     if (!state.mood) return;
     const entry = {
       id: uid(),
@@ -224,8 +288,16 @@
       intensity: state.intensity,
       tags: Array.from(state.tags),
       note: $('#noteInput').value.trim(),
-      photo: state.photo
+      hasPhoto: !!state.photo
     };
+    if (state.photo) {
+      try {
+        await savePhoto(entry.id, state.photo);
+      } catch (e) {
+        entry.hasPhoto = false;
+        toast('照片保存失败，已只保存文字');
+      }
+    }
     state.entries.push(entry);
     persist();
     renderStreak();
@@ -251,11 +323,19 @@
       '</div></div>' +
       (e.note ? '<p class="tc-note">「' + escapeHtml(e.note) + '」</p>' : '') +
       (e.tags.length ? '<div class="tc-tags">' + e.tags.map(t => '<span class="tc-tag">' + t + '</span>').join('') + '</div>' : '') +
+      (e.hasPhoto ? '<img class="tc-photo" data-photo="' + e.id + '" alt="这一天的照片" />' : '') +
       (e.photo ? '<img class="tc-photo" src="' + e.photo + '" alt="这一天的照片" />' : '') +
       '<div class="tc-actions">' +
       '<button class="ghost small" data-jump="care">去做点什么</button>' +
       '<button class="ghost small" data-jump="again">再记一条</button>' +
       '</div>';
+    const photoImg = card.querySelector('img[data-photo]');
+    if (photoImg) {
+      getPhoto(photoImg.dataset.photo).then(function (src) {
+        if (src) photoImg.src = src;
+      }).catch(function () {});
+    }
+
     $$('[data-jump]', card).forEach(function (b) {
       b.addEventListener('click', function () {
         if (b.dataset.jump === 'care') switchView('care');
@@ -650,8 +730,20 @@
     }
   }
 
-  function exportData() {
-    var payload = { app: 'xinyu', exportedAt: new Date().toISOString(), entries: state.entries, notes: state.notes };
+  async function exportData() {
+    let photos = [];
+    try {
+      photos = await getAllPhotos();
+    } catch (e) {
+      photos = [];
+    }
+    var payload = {
+      app: 'xinyu',
+      exportedAt: new Date().toISOString(),
+      entries: state.entries,
+      notes: state.notes,
+      photos: photos
+    };
     var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -664,11 +756,12 @@
     toast('已导出');
   }
 
-  function clearAll() {
+  async function clearAll() {
     if (!confirm('确定清空全部记录和便签吗？此操作不可恢复。')) return;
     state.entries = [];
     state.notes = [];
     persist(); persistNotes();
+    try { await clearPhotos(); } catch (e) {}
     renderAll();
     toast('已清空');
   }
@@ -773,7 +866,7 @@
       if (!file) return;
       if (!/^image\//.test(file.type)) { toast('请选择图片文件'); return; }
       try {
-        state.photo = await compressImage(file, 720, 0.62);
+        state.photo = await compressImage(file, 1920, 0.82);
         renderPhotoPreview();
       } catch (e) {
         toast('图片读取失败，换一张试试');
