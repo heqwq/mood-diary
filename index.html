@@ -93,6 +93,14 @@
         <p id="tipText">情绪没有好坏，它只是在告诉你，你需要什么。</p>
       </div>
 
+      <div class="backup-tip" id="backupTip" hidden>
+        <span id="backupTipText"></span>
+        <span class="backup-actions">
+          <button type="button" class="ghost small" id="backupGo">去导出</button>
+          <button type="button" class="ghost small" id="backupLater">晚点再说</button>
+        </span>
+      </div>
+
       <p class="foot-note">记录只保存在这台设备的浏览器里，不会上传到任何服务器。</p>
     </section>
 
@@ -307,6 +315,25 @@
   <img id="pvImg" alt="放大的照片" />
   <div class="pv-bar">
     <button class="ghost small danger" id="pvDelete">删除这张照片</button>
+  </div>
+</div>
+
+<!-- 首次引导 -->
+<div class="overlay onboard" id="onboard" hidden>
+  <div class="onboard-card">
+    <div class="onboard-logo">屿</div>
+    <h3>欢迎来心屿</h3>
+    <p class="onboard-lead">一个只属于你的情绪记录本。</p>
+    <ul class="onboard-list">
+      <li><b>1</b><span>选一个此刻的情绪，10 秒记完</span></li>
+      <li><b>2</b><span>记满几天，会自动长出情绪曲线</span></li>
+      <li><b>3</b><span>数据只存在这台设备，不上传</span></li>
+    </ul>
+    <div class="onboard-actions">
+      <button class="primary" id="onboardStart">开始记录</button>
+      <button class="ghost" id="onboardDemo">先看看示例</button>
+    </div>
+    <p class="onboard-tip">微信里打开建议先在系统浏览器打开，并「添加到主屏幕」。</p>
   </div>
 </div>
 

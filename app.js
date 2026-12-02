@@ -53,6 +53,8 @@
 
   const MAX_PHOTOS = 12;
   const EXPORT_KEY = 'xinyu.lastExport.v1';
+  const ONBOARD_KEY = 'xinyu.onboarded.v1';
+  const BACKUP_SNOOZE_KEY = 'xinyu.backupSnooze.v1';
 
   const state = {
     entries: [],
@@ -918,6 +920,10 @@
   }
 
   async function importData(file) {
+    if (file && file.size > 50 * 1024 * 1024) {
+      toast('文件超过 50MB，导入可能卡死，请先精简备份');
+      return;
+    }
     let data;
     try {
       data = JSON.parse(await readFileText(file));
@@ -1226,6 +1232,58 @@
   }
 
   /* ---------- 微信浏览器提示 ---------- */
+  /* ---------- 首次引导 ---------- */
+  function setupOnboard() {
+    let done = false;
+    try { done = localStorage.getItem(ONBOARD_KEY) === '1'; } catch (e) {}
+    const mask = $('#onboard');
+    if (!mask) return;
+    if (done) { mask.hidden = true; return; }
+    mask.hidden = false;
+
+    const finish = function (flag) {
+      mask.hidden = true;
+      try { localStorage.setItem(ONBOARD_KEY, '1'); } catch (e) {}
+    };
+    $('#onboardStart').addEventListener('click', function () { finish(); });
+    $('#onboardDemo').addEventListener('click', function () { finish(); loadDemo(); });
+  }
+
+  /* ---------- 备份提醒 ---------- */
+  function renderBackupTip() {
+    const tip = $('#backupTip');
+    if (!tip) return;
+    if (state.entries.length < 10) { tip.hidden = true; return; }
+
+    let lastExport = 0;
+    try { lastExport = Number(localStorage.getItem(EXPORT_KEY)) || 0; } catch (e) {}
+    let snooze = 0;
+    try { snooze = Number(localStorage.getItem(BACKUP_SNOOZE_KEY)) || 0; } catch (e) {}
+
+    const now = Date.now();
+    const stale = !lastExport || now - lastExport > 30 * 86400000;
+    if (!stale || now - snooze < 7 * 86400000) { tip.hidden = true; return; }
+
+    $('#backupTipText').textContent = '已记录 ' + state.entries.length + ' 条' +
+      (lastExport ? '，上次导出是 ' + Math.floor((now - lastExport) / 86400000) + ' 天前' : '，还没导出过备份') +
+      '。清浏览器数据会全丢，建议导一份。';
+    tip.hidden = false;
+  }
+
+  function bindBackupTip() {
+    const tip = $('#backupTip');
+    if (!tip) return;
+    $('#backupGo').addEventListener('click', function () {
+      switchView('me');
+      const btn = $('#exportBtn');
+      if (btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    $('#backupLater').addEventListener('click', function () {
+      try { localStorage.setItem(BACKUP_SNOOZE_KEY, String(Date.now())); } catch (e) {}
+      tip.hidden = true;
+    });
+  }
+
   /* ---------- 导入/导出位置提示 ---------- */
   function setupImportHint() {
     const ua = navigator.userAgent;
@@ -1339,6 +1397,9 @@
     bind();
     setupWxNote();
     setupImportHint();
+    setupOnboard();
+    bindBackupTip();
+    renderBackupTip();
     renderAll();
     $('#orbText').textContent = '准备';
     openPhotoDB().catch(function () {});
