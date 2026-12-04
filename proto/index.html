@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>心屿 · 交互原型</title>
+<style>
+  :root{
+    --ink:#2E2A3B; --muted:#8B849C; --line:#EDE7F3;
+    --coral:#FF8F6B; --peach:#FF7A59; --bg:#FBF7F2;
+    --card:#FFFFFF; --shadow:0 12px 30px rgba(60,40,80,.08);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:linear-gradient(160deg,#FFF6F0 0%,#F7F3FF 55%,#EFFAF7 100%);
+    min-height:100vh; display:flex; align-items:center; justify-content:center;
+    padding:24px 16px; color:var(--ink);
+  }
+  .wrap{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;justify-content:center}
+  .phone{
+    width:390px;height:844px;background:var(--bg);border-radius:44px;
+    box-shadow:0 30px 60px rgba(40,20,60,.18), 0 0 0 10px #fff;
+    overflow:hidden;position:relative;display:flex;flex-direction:column;
+  }
+  .status{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font-size:12px;color:var(--muted)}
+  .screen{flex:1;overflow-y:auto;padding:8px 22px 96px;display:none}
+  .screen.on{display:block}
+  h1{font-size:22px;font-weight:700;letter-spacing:-.3px;margin:6px 0 4px}
+  .sub{font-size:13px;color:var(--muted);margin-bottom:18px;line-height:1.6}
+  .section-label{font-size:13px;font-weight:600;margin:18px 0 10px;display:flex;justify-content:space-between;align-items:center}
+  .section-label span{font-size:11px;color:var(--muted);font-weight:400}
+  .moods{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .mood{
+    background:var(--card);border-radius:18px;padding:14px 6px;text-align:center;
+    box-shadow:var(--shadow);cursor:pointer;transition:.15s;border:2px solid transparent;
+  }
+  .mood .em{font-size:24px;display:block;margin-bottom:6px}
+  .mood .lb{font-size:11.5px;color:#6B6478}
+  .mood:hover{transform:translateY(-2px)}
+  .mood.on{border-color:var(--coral);background:#FFF6F1}
+  .ints{display:flex;gap:10px}
+  .int{
+    width:38px;height:38px;border-radius:50%;background:#fff;display:grid;place-items:center;
+    font-size:13px;color:#7A7288;box-shadow:var(--shadow);cursor:pointer;
+  }
+  .int.on{background:linear-gradient(140deg,var(--peach),var(--coral));color:#fff}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    background:#fff;border-radius:999px;padding:8px 14px;font-size:12px;color:#6B6478;
+    box-shadow:var(--shadow);cursor:pointer;border:1.5px solid transparent;
+  }
+  .chip.on{border-color:var(--coral);color:var(--peach);background:#FFF7F2}
+  .note{
+    width:100%;height:88px;border:none;border-radius:16px;background:#fff;
+    box-shadow:var(--shadow);padding:14px;font-size:13px;resize:none;outline:none;
+    font-family:inherit;color:var(--ink);
+  }
+  .note::placeholder{color:#B9B2C6}
+  .primary{
+    width:100%;height:52px;border:none;border-radius:16px;margin-top:20px;
+    background:linear-gradient(140deg,var(--peach),var(--coral));color:#fff;
+    font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 12px 24px rgba(255,122,89,.28);
+  }
+  .tip{
+    margin-top:16px;background:#fff;border-radius:16px;padding:14px;box-shadow:var(--shadow);
+    font-size:12px;color:#6B6478;line-height:1.7;
+  }
+  .tip b{color:var(--peach);font-weight:600;display:block;margin-bottom:4px;font-size:11.5px}
+  .stats{display:flex;gap:10px;margin-bottom:16px}
+  .stat{flex:1;background:#fff;border-radius:16px;padding:14px;box-shadow:var(--shadow)}
+  .stat .n{font-size:22px;font-weight:700}
+  .stat .l{font-size:11px;color:var(--muted);margin-top:2px}
+  .card{background:#fff;border-radius:18px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+  .card h3{font-size:13px;font-weight:600;margin-bottom:12px}
+  .row{display:flex;justify-content:space-between;font-size:12.5px;padding:7px 0;color:#5F5870;border-bottom:1px dashed #F1ECF7}
+  .row:last-child{border:none}
+  .row b{font-weight:600;color:var(--ink)}
+  .bar{height:8px;border-radius:6px;background:#F2EDF8;overflow:hidden;margin-top:6px}
+  .bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--peach),var(--coral))}
+  .btns{display:flex;gap:8px;margin-top:4px}
+  .btn{flex:1;height:38px;border-radius:12px;border:none;background:#fff;box-shadow:inset 0 0 0 1.2px var(--line);font-size:12px;color:#5F5870;cursor:pointer}
+  .btn.danger{color:#E05A4E}
+  .tabbar{
+    position:absolute;left:0;right:0;bottom:0;height:78px;background:rgba(255,255,255,.94);
+    backdrop-filter:blur(10px);border-top:1px solid #F2ECF8;display:flex;padding-bottom:10px;
+  }
+  .tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;color:#A79FB5;cursor:pointer}
+  .tab .ic{font-size:18px;line-height:1}
+  .tab.on{color:var(--peach);font-weight:600}
+  /* 设计说明 */
+  .notes{
+    width:340px;background:#fff;border-radius:20px;padding:20px;box-shadow:var(--shadow);
+    font-size:12.5px;line-height:1.8;color:#5F5870;display:none;
+  }
+  .notes.on{display:block}
+  .notes h2{font-size:14px;margin-bottom:10px;color:var(--ink)}
+  .notes p{margin-bottom:12px}
+  .notes p b{color:var(--peach)}
+  .toggle{
+    position:fixed;right:20px;top:20px;background:#fff;border:none;border-radius:999px;
+    padding:10px 16px;font-size:12px;box-shadow:var(--shadow);cursor:pointer;color:#5F5870;
+  }
+  .chart{width:100%;height:120px}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);margin-top:8px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+  @media (max-width:900px){
+    body{align-items:flex-start}
+    .notes{width:390px}
+    .toggle{position:static;margin:0 auto 12px}
+  }
+</style>
+</head>
+<body>
+<button class="toggle" id="toggleNotes">显示设计说明</button>
+<div class="wrap">
+  <div class="phone">
+    <div class="status"><span>21:08</span><span>5G ▮▮▮ 80%</span></div>
+
+    <!-- 1 记录 -->
+    <section class="screen on" id="s-record">
+      <h1>此刻，你感觉怎么样？</h1>
+      <p class="sub">不用想太多，选一个最接近的就好。</p>
+      <div class="moods">
+        <div class="mood on"><span class="em">😄</span><span class="lb">开心</span></div>
+        <div class="mood"><span class="em">🥰</span><span class="lb">感激</span></div>
+        <div class="mood"><span class="em">😌</span><span class="lb">平静</span></div>
+        <div class="mood"><span class="em">😮‍💨</span><span class="lb">疲惫</span></div>
+        <div class="mood"><span class="em">😰</span><span class="lb">焦虑</span></div>
+        <div class="mood"><span class="em">😤</span><span class="lb">生气</span></div>
+        <div class="mood"><span class="em">😞</span><span class="lb">低落</span></div>
+      </div>
+
+      <div class="section-label">有多强烈？<span>中等</span></div>
+      <div class="ints">
+        <div class="int">1</div><div class="int">2</div><div class="int on">3</div><div class="int">4</div><div class="int">5</div>
+      </div>
+
+      <div class="section-label">是什么引起的？<span>可多选</span></div>
+      <div class="chips">
+        <div class="chip on">学业/工作</div><div class="chip">人际关系</div><div class="chip">家庭</div>
+        <div class="chip">睡眠</div><div class="chip">身体</div><div class="chip">金钱</div><div class="chip">天气</div>
+      </div>
+
+      <div class="section-label">想留下点什么吗？<span>可选</span></div>
+      <textarea class="note" placeholder="发生了什么，当时你脑子里在想什么……"></textarea>
+
+      <button class="primary">记下这一刻</button>
+
+      <div class="tip"><b>今天的小提醒</b>如果今天很难，把标准降到「活着就好」，也是一种负责。</div>
+    </section>
+
+    <!-- 2 趋势 -->
+    <section class="screen" id="s-trend">
+      <h1>最近 14 天</h1>
+      <p class="sub">情绪不是直线，是波动。看到波动，就不容易被某一天定义。</p>
+
+      <div class="stats">
+        <div class="stat"><div class="n">3.2</div><div class="l">平均心情</div></div>
+        <div class="stat"><div class="n">9</div><div class="l">记录天数</div></div>
+        <div class="stat"><div class="n">疲惫</div><div class="l">最常出现</div></div>
+      </div>
+
+      <div class="card">
+        <h3>情绪曲线</h3>
+        <svg class="chart" viewBox="0 0 320 120" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#FF8F6B" stop-opacity=".28"/>
+              <stop offset="100%" stop-color="#FF8F6B" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <path d="M0,80 C30,60 50,92 80,72 C110,52 130,86 160,64 C190,42 210,70 240,56 C270,42 290,60 320,48 L320,120 L0,120 Z" fill="url(#g)"/>
+          <path d="M0,80 C30,60 50,92 80,72 C110,52 130,86 160,64 C190,42 210,70 240,56 C270,42 290,60 320,48" fill="none" stroke="#FF7A59" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <div class="legend"><span>低</span><span style="margin-left:auto">近 14 天 →</span></div>
+      </div>
+
+      <div class="card">
+        <h3>情绪分布</h3>
+        <div class="row"><span>疲惫</span><span>4 次</span></div>
+        <div class="bar"><i style="width:80%"></i></div>
+        <div class="row" style="margin-top:10px"><span>焦虑</span><span>3 次</span></div>
+        <div class="bar"><i style="width:60%"></i></div>
+        <div class="row" style="margin-top:10px"><span>平静</span><span>2 次</span></div>
+        <div class="bar"><i style="width:40%"></i></div>
+      </div>
+
+      <div class="card">
+        <h3>最常出现的触发因素</h3>
+        <div class="row"><span>学业 / 工作</span><span>5 次 · 平均 2.4</span></div>
+        <div class="row"><span>睡眠</span><span>3 次 · 平均 2.0</span></div>
+        <div class="row"><span>人际关系</span><span>2 次 · 平均 3.5</span></div>
+      </div>
+    </section>
+
+    <!-- 3 我的 -->
+    <section class="screen" id="s-me">
+      <h1>我的</h1>
+      <p class="sub">你的记录属于你，随时可以带走或删除。</p>
+
+      <div class="card">
+        <h3>数据概览</h3>
+        <div class="row"><span>总记录</span><b>24 条</b></div>
+        <div class="row"><span>记录天数</span><b>11 天</b></div>
+        <div class="row"><span>照片</span><b>7 张</b></div>
+        <div class="row"><span>最早一条</span><b>2026.11.12</b></div>
+        <div class="row"><span>存储空间</span><b>已用 12 MB</b></div>
+        <div class="btns">
+          <button class="btn">导出备份</button>
+          <button class="btn">导入备份</button>
+          <button class="btn danger">清空</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>关于心屿</h3>
+        <p style="font-size:12.5px;line-height:1.8;color:#5F5870">
+          一个情绪记录与自我关怀的小工具。它不诊断、不评判，只帮你看清情绪的来路，并在需要的时候递上一个能立刻做的动作。
+        </p>
+        <p style="font-size:11.5px;line-height:1.7;color:#A39BB2;margin-top:10px">
+          记录只存在这台设备的浏览器里，不会上传到任何服务器。
+        </p>
+      </div>
+    </section>
+
+    <nav class="tabbar">
+      <div class="tab on" data-go="s-record"><span class="ic">✎</span>记录</div>
+      <div class="tab" data-go="s-trend"><span class="ic">📈</span>趋势</div>
+      <div class="tab" data-go="s-me"><span class="ic">👤</span>我的</div>
+    </nav>
+  </div>
+
+  <aside class="notes" id="notes">
+    <h2>设计说明（面试可以直接讲）</h2>
+    <p><b>记录页：</b>目标是 3 秒能选完。情绪做成最大的按钮；强度、触发因素默认在场但不抢视觉；备注放最后，因为写不写都不影响记录成立。</p>
+    <p><b>趋势页：</b>不展示原始流水账，只给变化——曲线看趋势，分布看结构，触发因素看归因。用户要的是“我最近怎么样”，不是“我哪天记了什么”。</p>
+    <p><b>我的页：</b>先回答“数据在哪、能不能带走”，再放关于。隐私是这类产品的第一顾虑，所以把存储和导出放在最前面。</p>
+    <p><b>取舍：</b>不做登录、不上传服务器，换来的是一打开就能记；代价是换设备要导出导入。这是原型阶段有意为之。</p>
+  </aside>
+</div>
+
+<script>
+  const tabs = document.querySelectorAll('.tab');
+  const screens = document.querySelectorAll('.screen');
+  tabs.forEach(t => t.addEventListener('click', () => {
+    tabs.forEach(x => x.classList.remove('on'));
+    t.classList.add('on');
+    screens.forEach(s => s.classList.remove('on'));
+    document.getElementById(t.dataset.go).classList.add('on');
+  }));
+
+  // 可点选的交互
+  document.querySelectorAll('.mood').forEach(m => m.addEventListener('click', () => {
+    document.querySelectorAll('.mood').forEach(x => x.classList.remove('on'));
+    m.classList.add('on');
+  }));
+  document.querySelectorAll('.int').forEach(i => i.addEventListener('click', () => {
+    document.querySelectorAll('.int').forEach(x => x.classList.remove('on'));
+    i.classList.add('on');
+  }));
+  document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => c.classList.toggle('on')));
+
+  const toggle = document.getElementById('toggleNotes');
+  const notes = document.getElementById('notes');
+  toggle.addEventListener('click', () => {
+    notes.classList.toggle('on');
+    toggle.textContent = notes.classList.contains('on') ? '隐藏设计说明' : '显示设计说明';
+  });
+</script>
+</body>
+</html>
